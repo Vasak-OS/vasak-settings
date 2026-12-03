@@ -259,7 +259,10 @@ const loadedRange = ref<{ from: string; to: string } | null>(null);
 
 /** Exporta el período que se mira: elige dónde guardar y le pide el archivo al backend. */
 const exportAs = async (format: 'csv' | 'json') => {
-	const { from, to } = loadedRange.value ?? range();
+	// Sin informe en pantalla no hay rango que exportar; el botón ya está
+	// deshabilitado, esto es la red por las dudas.
+	if (!loadedRange.value) return;
+	const { from, to } = loadedRange.value;
 	exporting.value = true;
 	exportError.value = '';
 	successMessage.value = '';
@@ -299,6 +302,7 @@ const load = async () => {
 			// Soltar lo que hubiera: una carga que falló no deja datos viejos en
 			// pantalla rotulados con el período que se acaba de elegir.
 			report.value = null;
+			loadedRange.value = null;
 			loadError.value = t('views.screenTime.errorLoading').replace('{0}', String(err));
 		}
 	} finally {
@@ -309,8 +313,10 @@ const load = async () => {
 const changePeriod = async (value: Period) => {
 	period.value = value;
 	// Soltar los datos del período anterior: si la carga nueva falla, no quedan los
-	// totales viejos rotulados con el período nuevo.
+	// totales viejos rotulados con el período nuevo. El rango se suelta con ellos,
+	// así no se exporta el del informe que ya no está en pantalla.
 	report.value = null;
+	loadedRange.value = null;
 	await load();
 };
 
@@ -525,13 +531,13 @@ onMounted(async () => {
 				<ActionButton
 					icon="document-save"
 					:label="t('views.screenTime.export.csv')"
-					:disabled="exporting"
+					:disabled="exporting || !loadedRange"
 					@click="exportAs('csv')"
 				/>
 				<ActionButton
 					icon="document-save"
 					:label="t('views.screenTime.export.json')"
-					:disabled="exporting"
+					:disabled="exporting || !loadedRange"
 					@click="exportAs('json')"
 				/>
 			</div>

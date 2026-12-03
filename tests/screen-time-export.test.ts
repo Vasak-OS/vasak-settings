@@ -209,4 +209,24 @@ describe('el botón de exportar de la sección del tiempo de pantalla', () => {
 		expect(showsText(wrapper, 'views.screenTime.export.error', '{0}')).toBe(true);
 		expect(done()).toBe(false);
 	});
+
+	test('si al cambiar de período la carga falla, no se exporta el rango del informe anterior', async () => {
+		backend.handlers[SAVE] = () => '/home/u/informe.csv';
+		const wrapper = await mountView();
+		expect(exportButton(wrapper, 'csv').attributes('disabled')).toBeUndefined();
+
+		backend.handlers.screen_time = () => Promise.reject('servicio caído');
+		const today = wrapper
+			.findAll('[role="radio"]')
+			.find((radio) => textsOf('views.screenTime.period.today').includes(radio.text().trim()));
+		if (!today) throw new Error('no está el período «hoy»');
+		await today.trigger('click');
+		await flushPromises();
+
+		expect(exportButton(wrapper, 'csv').attributes('disabled')).toBeDefined();
+		await exportButton(wrapper, 'csv').trigger('click');
+		await flushPromises();
+		expect(callsTo(SAVE)).toHaveLength(0);
+		expect(callsTo(EXPORT)).toHaveLength(0);
+	});
 });
