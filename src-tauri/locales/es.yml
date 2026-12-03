@@ -490,6 +490,14 @@ views:
         xp1000: 1000 puntos
         firstBreak: Primera pausa
         firstHydration: Primera hidratación
+    export:
+      title: Exportar
+      description: Guarda en un archivo el tiempo de pantalla del período que estás mirando.
+      csv: Exportar CSV
+      json: Exportar JSON
+      fileName: tiempo-de-pantalla
+      done: Se exportó el tiempo de pantalla.
+      error: "No se pudo exportar: {0}"
     clear:
       title: Borrar el historial
       description: Elimina todo el tiempo de pantalla guardado. No se puede deshacer.

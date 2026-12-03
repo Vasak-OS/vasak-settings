@@ -188,6 +188,29 @@ pub async fn screen_time_enabled() -> Result<bool, String> {
         .map_err(|e| format!("No se pudo consultar el estado del registro: {e}"))
 }
 
+/// Exporta el tiempo de pantalla entre dos fechas a `format` (`csv` o `json`) y
+/// lo guarda en `path` (la ruta que eligió la persona en el diálogo de la vista).
+/// El servicio respeta el mismo tope de rango que la consulta.
+#[tauri::command]
+pub async fn export_screen_time(
+    from: String,
+    to: String,
+    format: String,
+    path: String,
+) -> Result<(), String> {
+    let connection = zbus5::Connection::session().await.map_err(sin_servicio)?;
+    let proxy = health(&connection).await?;
+
+    let content = proxy
+        .export_screen_time(&from, &to, &format)
+        .await
+        .map_err(|e| format!("No se pudo exportar el tiempo de pantalla: {e}"))?;
+
+    tokio::fs::write(&path, content)
+        .await
+        .map_err(|e| format!("No se pudo guardar el archivo: {e}"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -489,6 +489,14 @@ views:
         xp1000: 1000 points
         firstBreak: First break
         firstHydration: First hydration
+    export:
+      title: Export
+      description: Saves the screen time of the period you are viewing to a file.
+      csv: Export CSV
+      json: Export JSON
+      fileName: screen-time
+      done: Screen time exported.
+      error: "Could not export: {0}"
     clear:
       title: Clear history
       description: Removes all saved screen time. This cannot be undone.

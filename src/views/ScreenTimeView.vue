@@ -12,9 +12,12 @@
  * con «Privacidad y seguridad» (vasak-settings#145). Acá se les enganchan las
  * cargas del informe: se invalidan antes de un cambio y se recargan después.
  */
+
+import { save } from '@tauri-apps/plugin-dialog';
 import { readConfig, useConfigStore } from '@vasakgroup/plugin-config-manager';
 import { useI18n } from '@vasakgroup/tauri-plugin-i18n';
 import {
+	ActionButton,
 	AlertMessage,
 	BarChart,
 	type BarChartItem,
@@ -32,7 +35,12 @@ import { computed, onMounted, ref } from 'vue';
 import AppIcon from '@/components/permissions/AppIcon.vue';
 import { useGamificationSettings } from '@/composables/useGamificationSettings';
 import { useScreenTimeSettings } from '@/composables/useScreenTimeSettings';
-import { gamification, type ScreenTimeReport, screenTime } from '@/services/health.service';
+import {
+	exportScreenTime,
+	gamification,
+	type ScreenTimeReport,
+	screenTime,
+} from '@/services/health.service';
 import { readScreenTimeEnabled } from '@/utils/config-values';
 import { achievementIcon, achievementKey, type GamificationProgress } from '@/utils/gamification';
 import {
@@ -241,7 +249,38 @@ const settings = useScreenTimeSettings(
 	}
 );
 const { enabled, busy, confirmingClear, successMessage } = settings;
-const error = computed(() => settings.error.value || loadError.value);
+const exporting = ref(false);
+const exportError = ref('');
+const error = computed(() => settings.error.value || loadError.value || exportError.value);
+
+/** El rango con el que se cargó el informe que está en pantalla, para exportar
+ * eso y no un rango recalculado (que a la medianoche podría dar otro día). */
+const loadedRange = ref<{ from: string; to: string } | null>(null);
+
+/** Exporta el período que se mira: elige dónde guardar y le pide el archivo al backend. */
+const exportAs = async (format: 'csv' | 'json') => {
+	// Sin informe en pantalla no hay rango que exportar; el botón ya está
+	// deshabilitado, esto es la red por las dudas.
+	if (!loadedRange.value) return;
+	const { from, to } = loadedRange.value;
+	exporting.value = true;
+	exportError.value = '';
+	successMessage.value = '';
+	try {
+		const path = await save({
+			defaultPath: `${t('views.screenTime.export.fileName')}-${from}_${to}.${format}`,
+			filters: [{ name: format.toUpperCase(), extensions: [format] }],
+		});
+		// Cancelado: no se hace nada.
+		if (!path) return;
+		await exportScreenTime(from, to, format, path);
+		successMessage.value = t('views.screenTime.export.done');
+	} catch (err) {
+		exportError.value = t('views.screenTime.export.error').replace('{0}', String(err));
+	} finally {
+		exporting.value = false;
+	}
+};
 
 const load = async () => {
 	const ticket = gate.begin();
@@ -252,6 +291,7 @@ const load = async () => {
 		const result = await screenTime(from, to);
 		if (!ticket.isCurrent()) return;
 		report.value = result;
+		loadedRange.value = { from, to };
 		// El interruptor no se toca si hay un toggle en curso: su estado optimista
 		// manda hasta que el toggle se resuelva.
 		if (canAdoptReportedEnabled(ticket.isCurrent(), settings.togglePending.value)) {
@@ -262,6 +302,7 @@ const load = async () => {
 			// Soltar lo que hubiera: una carga que falló no deja datos viejos en
 			// pantalla rotulados con el período que se acaba de elegir.
 			report.value = null;
+			loadedRange.value = null;
 			loadError.value = t('views.screenTime.errorLoading').replace('{0}', String(err));
 		}
 	} finally {
@@ -272,8 +313,10 @@ const load = async () => {
 const changePeriod = async (value: Period) => {
 	period.value = value;
 	// Soltar los datos del período anterior: si la carga nueva falla, no quedan los
-	// totales viejos rotulados con el período nuevo.
+	// totales viejos rotulados con el período nuevo. El rango se suelta con ellos,
+	// así no se exporta el del informe que ya no está en pantalla.
 	report.value = null;
+	loadedRange.value = null;
 	await load();
 };
 
@@ -476,6 +519,27 @@ onMounted(async () => {
 						</li>
 					</ul>
 				</template>
+			</div>
+		</ConfigSection>
+
+		<!-- Exportar el período que se mira a un archivo CSV o JSON. -->
+		<ConfigSection
+			:title="t('views.screenTime.export.title')"
+			:description="t('views.screenTime.export.description')"
+		>
+			<div class="flex flex-wrap gap-2">
+				<ActionButton
+					icon="document-save"
+					:label="t('views.screenTime.export.csv')"
+					:disabled="exporting || !loadedRange"
+					@click="exportAs('csv')"
+				/>
+				<ActionButton
+					icon="document-save"
+					:label="t('views.screenTime.export.json')"
+					:disabled="exporting || !loadedRange"
+					@click="exportAs('json')"
+				/>
 			</div>
 		</ConfigSection>
 

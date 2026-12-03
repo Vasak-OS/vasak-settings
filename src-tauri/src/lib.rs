@@ -279,6 +279,7 @@ pub fn run() {
             commands::connect::connect_set_alias,
             commands::connect::connect_forget_device,
             commands::screen_time::screen_time,
+            commands::screen_time::export_screen_time,
             commands::screen_time::clear_screen_time,
             commands::screen_time::screen_time_set_enabled,
             commands::screen_time::screen_time_enabled,
