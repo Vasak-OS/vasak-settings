@@ -138,7 +138,10 @@ describe('el botón de exportar de la sección del tiempo de pantalla', () => {
 		expect(
 			textsOf('views.screenTime.export.done').some((text) => wrapper.text().includes(text))
 		).toBe(false);
-		expect(wrapper.find('button:disabled').exists()).toBe(false);
+		// Ninguno de los botones de exportar queda trabado (el resto de la vista, como
+		// «Agregar meta», puede estar deshabilitado con el formulario vacío).
+		expect(exportButton(wrapper, 'csv').attributes('disabled')).toBeUndefined();
+		expect(exportButton(wrapper, 'json').attributes('disabled')).toBeUndefined();
 	});
 
 	test('si el comando rechaza, el error aparece en la vista y no se avisa de éxito', async () => {
