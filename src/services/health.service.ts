@@ -13,6 +13,19 @@ export type { ScreenTimeReport } from '@/utils/screen-time';
 export const screenTime = (from: string, to: string): Promise<ScreenTimeReport> =>
 	invoke<ScreenTimeReport>('screen_time', { from, to });
 
+/**
+ * Exporta el tiempo de pantalla entre dos fechas a `path`, en `csv` o `json`.
+ *
+ * El backend le pide el contenido al servicio de salud y lo escribe en la ruta
+ * que eligió quien usa el sistema; si falla, rechaza con el mensaje.
+ */
+export const exportScreenTime = (
+	from: string,
+	to: string,
+	format: 'csv' | 'json',
+	path: string
+): Promise<void> => invoke<void>('export_screen_time', { from, to, format, path });
+
 /** Borra todo el historial de tiempo de pantalla. No se puede deshacer. */
 export const clearScreenTime = (): Promise<void> => invoke<void>('clear_screen_time');
 

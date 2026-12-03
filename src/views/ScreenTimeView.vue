@@ -12,9 +12,12 @@
  * con «Privacidad y seguridad» (vasak-settings#145). Acá se les enganchan las
  * cargas del informe: se invalidan antes de un cambio y se recargan después.
  */
+
+import { save } from '@tauri-apps/plugin-dialog';
 import { readConfig, useConfigStore } from '@vasakgroup/plugin-config-manager';
 import { useI18n } from '@vasakgroup/tauri-plugin-i18n';
 import {
+	ActionButton,
 	AlertMessage,
 	BarChart,
 	type BarChartItem,
@@ -32,7 +35,12 @@ import { computed, onMounted, ref } from 'vue';
 import AppIcon from '@/components/permissions/AppIcon.vue';
 import { useGamificationSettings } from '@/composables/useGamificationSettings';
 import { useScreenTimeSettings } from '@/composables/useScreenTimeSettings';
-import { gamification, type ScreenTimeReport, screenTime } from '@/services/health.service';
+import {
+	exportScreenTime,
+	gamification,
+	type ScreenTimeReport,
+	screenTime,
+} from '@/services/health.service';
 import { readScreenTimeEnabled } from '@/utils/config-values';
 import { achievementIcon, achievementKey, type GamificationProgress } from '@/utils/gamification';
 import {
@@ -241,7 +249,30 @@ const settings = useScreenTimeSettings(
 	}
 );
 const { enabled, busy, confirmingClear, successMessage } = settings;
-const error = computed(() => settings.error.value || loadError.value);
+const exporting = ref(false);
+const exportError = ref('');
+const error = computed(() => settings.error.value || loadError.value || exportError.value);
+
+/** Exporta el período que se mira: elige dónde guardar y le pide el archivo al backend. */
+const exportAs = async (format: 'csv' | 'json') => {
+	const { from, to } = range();
+	exporting.value = true;
+	exportError.value = '';
+	try {
+		const path = await save({
+			defaultPath: `${t('views.screenTime.export.fileName')}-${from}_${to}.${format}`,
+			filters: [{ name: format.toUpperCase(), extensions: [format] }],
+		});
+		// Cancelado: no se hace nada.
+		if (!path) return;
+		await exportScreenTime(from, to, format, path);
+		successMessage.value = t('views.screenTime.export.done');
+	} catch (err) {
+		exportError.value = t('views.screenTime.export.error').replace('{0}', String(err));
+	} finally {
+		exporting.value = false;
+	}
+};
 
 const load = async () => {
 	const ticket = gate.begin();
@@ -476,6 +507,27 @@ onMounted(async () => {
 						</li>
 					</ul>
 				</template>
+			</div>
+		</ConfigSection>
+
+		<!-- Exportar el período que se mira a un archivo CSV o JSON. -->
+		<ConfigSection
+			:title="t('views.screenTime.export.title')"
+			:description="t('views.screenTime.export.description')"
+		>
+			<div class="flex flex-wrap gap-2">
+				<ActionButton
+					icon="document-save"
+					:label="t('views.screenTime.export.csv')"
+					:disabled="exporting"
+					@click="exportAs('csv')"
+				/>
+				<ActionButton
+					icon="document-save"
+					:label="t('views.screenTime.export.json')"
+					:disabled="exporting"
+					@click="exportAs('json')"
+				/>
 			</div>
 		</ConfigSection>
 

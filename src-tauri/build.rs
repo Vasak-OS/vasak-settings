@@ -130,6 +130,7 @@ fn main() {
             "connect_set_alias",
             "connect_forget_device",
             "screen_time",
+            "export_screen_time",
             "clear_screen_time",
             "screen_time_set_enabled",
             "screen_time_enabled",

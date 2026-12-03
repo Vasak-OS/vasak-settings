@@ -1,6 +1,6 @@
 [package]
 name = "vasak-settings"
-version = "0.69.3"
+version = "0.69.4"
 description = "A Vasak Application (template)"
 authors = ["Vasak Group", "Joaquin (Pato) Decima"]
 edition = "2021"
@@ -62,7 +62,7 @@ notify = "8"
 # informe que no cuadra. Derivan `Type` de zbus 5, que ya convive en el árbol (lo
 # mete tauri-plugin-single-instance), así que estas llamadas van por una conexión
 # zbus 5 (`zbus5`) aparte de la zbus 4 del resto.
-vasak-health-protocol = "0.2.1"
+vasak-health-protocol = "0.7.2"
 # El contrato del nuevo servicio de gamificación (XP, racha, logros), que salió
 # de health a su propio servicio reutilizable. Mismo patrón: deriva `Type` de
 # zbus 5 y se habla por la conexión `zbus5` aparte. Ver `commands/gamification.rs`.

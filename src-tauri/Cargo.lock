@@ -5267,9 +5267,9 @@ dependencies = [
 
 [[package]]
 name = "vasak-health-protocol"
-version = "0.2.1"
+version = "0.7.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "af885266a16dd34651d237db6ce5b0dbaf5159a3f257bf86ed03f96da286a428"
+checksum = "0e8a829bdc817620d1cbe4a6e734f0c7bd2a6cf9f9a15e1529ff7b4c4d66cb20"
 dependencies = [
  "serde",
  "zbus 5.19.0",
@@ -5277,7 +5277,7 @@ dependencies = [
 
 [[package]]
 name = "vasak-settings"
-version = "0.69.3"
+version = "0.69.4"
 dependencies = [
  "base64 0.23.1",
  "chrono",
