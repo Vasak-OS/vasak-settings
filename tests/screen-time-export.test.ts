@@ -8,7 +8,16 @@
  * en el `invoke` espiado de `screen-time-backend.ts` (sin `mock.module`).
  */
 
-import { afterEach, beforeEach, describe, expect, type Mock, spyOn, test } from 'bun:test';
+import {
+	afterEach,
+	beforeEach,
+	describe,
+	expect,
+	type Mock,
+	setSystemTime,
+	spyOn,
+	test,
+} from 'bun:test';
 import * as plugin from '@vasakgroup/plugin-config-manager';
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils';
 import { exportScreenTime } from '../src/services/health.service';
@@ -36,6 +45,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+	setSystemTime();
 	view?.unmount();
 	view = null;
 	backend.restore();
@@ -163,5 +173,40 @@ describe('el botón de exportar de la sección del tiempo de pantalla', () => {
 		await flushPromises();
 		expect(exportButton(wrapper, 'csv').attributes('disabled')).toBeUndefined();
 		expect(exportButton(wrapper, 'json').attributes('disabled')).toBeUndefined();
+	});
+
+	test('exporta el rango del informe cargado aunque el día cambie después de cargarlo', async () => {
+		setSystemTime(new Date(2026, 11, 3, 23, 59));
+		backend.handlers[SAVE] = () => '/home/u/informe.csv';
+		const wrapper = await mountView();
+		const loaded = viewedRange();
+
+		// Pasa la medianoche sin que la vista recargue: `range()` daría otro día.
+		setSystemTime(new Date(2026, 11, 4, 0, 1));
+		await exportButton(wrapper, 'csv').trigger('click');
+		await flushPromises();
+
+		expect(callsTo(EXPORT).map((call) => call.args)).toEqual([
+			{ ...loaded, format: 'csv', path: '/home/u/informe.csv' },
+		]);
+		expect(loaded.to).toBe('2026-12-03');
+	});
+
+	test('un export que falla no deja el aviso de éxito del export anterior', async () => {
+		backend.handlers[SAVE] = () => '/home/u/informe.csv';
+		const wrapper = await mountView();
+		const done = () =>
+			textsOf('views.screenTime.export.done').some((text) => wrapper.text().includes(text));
+
+		await exportButton(wrapper, 'csv').trigger('click');
+		await flushPromises();
+		expect(done()).toBe(true);
+
+		backend.handlers[EXPORT] = () => Promise.reject('disco lleno');
+		await exportButton(wrapper, 'csv').trigger('click');
+		await flushPromises();
+
+		expect(showsText(wrapper, 'views.screenTime.export.error', '{0}')).toBe(true);
+		expect(done()).toBe(false);
 	});
 });

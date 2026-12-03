@@ -206,7 +206,9 @@ pub async fn export_screen_time(
         .await
         .map_err(|e| format!("No se pudo exportar el tiempo de pantalla: {e}"))?;
 
-    std::fs::write(&path, content).map_err(|e| format!("No se pudo guardar el archivo: {e}"))
+    tokio::fs::write(&path, content)
+        .await
+        .map_err(|e| format!("No se pudo guardar el archivo: {e}"))
 }
 
 #[cfg(test)]

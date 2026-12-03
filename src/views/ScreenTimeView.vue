@@ -253,11 +253,16 @@ const exporting = ref(false);
 const exportError = ref('');
 const error = computed(() => settings.error.value || loadError.value || exportError.value);
 
+/** El rango con el que se cargó el informe que está en pantalla, para exportar
+ * eso y no un rango recalculado (que a la medianoche podría dar otro día). */
+const loadedRange = ref<{ from: string; to: string } | null>(null);
+
 /** Exporta el período que se mira: elige dónde guardar y le pide el archivo al backend. */
 const exportAs = async (format: 'csv' | 'json') => {
-	const { from, to } = range();
+	const { from, to } = loadedRange.value ?? range();
 	exporting.value = true;
 	exportError.value = '';
+	successMessage.value = '';
 	try {
 		const path = await save({
 			defaultPath: `${t('views.screenTime.export.fileName')}-${from}_${to}.${format}`,
@@ -283,6 +288,7 @@ const load = async () => {
 		const result = await screenTime(from, to);
 		if (!ticket.isCurrent()) return;
 		report.value = result;
+		loadedRange.value = { from, to };
 		// El interruptor no se toca si hay un toggle en curso: su estado optimista
 		// manda hasta que el toggle se resuelva.
 		if (canAdoptReportedEnabled(ticket.isCurrent(), settings.togglePending.value)) {
