@@ -430,6 +430,33 @@ views:
     loading: Loading screen time…
     errorLoading: "Could not read screen time: {0}"
     errorSaving: "Could not save the preference: {0}"
+    goals:
+      title: Goals
+      description: >-
+        Set a limit not to exceed or a target to reach, per application or per
+        category. When the day's threshold is crossed, the computer lets you know.
+      target:
+        label: Target
+        app: Application
+        category: Category
+      targetField: Application or category
+      chooseTarget: Choose a target
+      threshold:
+        label: Type
+        limit: Limit
+        target: Target
+      minutes: Minutes per day
+      minutesPlaceholder: Minutes
+      add: Add goal
+      save: Save
+      edit: Edit
+      remove: Remove
+      empty: You haven't set any goals yet.
+      errorSaving: "Could not save the goal: {0}"
+      errorLoading: "Could not read the goals: {0}"
+      item:
+        limit: "≤ {0}/day on {1}"
+        target: "≥ {0} on {1}"
     periodLabel: Period
     period:
       today: Today
