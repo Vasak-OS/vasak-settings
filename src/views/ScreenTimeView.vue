@@ -33,7 +33,7 @@ import {
 	TextInput,
 	ThemeIcon,
 } from '@vasakgroup/vue-libvasak';
-import { computed, onMounted, ref, watch } from 'vue';
+import { computed, onMounted, ref } from 'vue';
 import AppIcon from '@/components/permissions/AppIcon.vue';
 import { useGamificationSettings } from '@/composables/useGamificationSettings';
 import { useScreenTimeGoals } from '@/composables/useScreenTimeGoals';
@@ -268,13 +268,21 @@ const exportError = ref('');
  * `goals` de `vasak.conf` y el servicio la relee por tick. La lógica pura
  * —parsear, validar, formatear— vive en `utils/goals`.
  */
-const goals = useScreenTimeGoals((reason) =>
-	t('views.screenTime.goals.errorSaving').replace('{0}', reason)
-);
+const goals = useScreenTimeGoals({
+	saving: (reason) => t('views.screenTime.goals.errorSaving').replace('{0}', reason),
+	loading: (reason) => t('views.screenTime.goals.errorLoading').replace('{0}', reason),
+});
 
 const error = computed(
 	() => settings.error.value || loadError.value || exportError.value || goals.error.value
 );
+
+/**
+ * El formulario de metas no acepta nada mientras hay un guardado en curso ni si
+ * la carga inicial falló: sin una lectura buena del archivo, agregar pisaría las
+ * metas que tenga. El error ya se ve arriba.
+ */
+const goalFormDisabled = computed(() => goals.busy.value || !goals.ready.value);
 
 // Lo que la persona está armando o editando.
 const goalTargetKind = ref<GoalTargetKind>('app');
@@ -318,20 +326,33 @@ const goalTargetOptions = computed(() => {
 	return [placeholder, ...seen];
 });
 
-/** La meta que se arma con lo elegido, o `null` si todavía no es válida. */
+/**
+ * La meta que se arma con lo elegido, o `null` si todavía no es válida.
+ *
+ * Los minutos se convierten entero con `Number` —no `parseInt`, que se traga
+ * `1.5` como 1 y `1e2` como 1—: `makeGoal` exige entero positivo, así que `1.5`
+ * cae inválido y `1e2` vale 100. La cadena vacía da `NaN`, que también es inválida.
+ */
 const draftGoal = computed(() =>
 	makeGoal(
 		goalTargetKind.value,
 		goalTargetValue.value,
 		goalThresholdKind.value,
-		Number.parseInt(goalMinutes.value, 10)
+		Number(goalMinutes.value)
 	)
 );
 
-// Cambiar entre aplicación y categoría borra el destino: las opciones son otras.
-watch(goalTargetKind, () => {
+/**
+ * Cambia entre aplicación y categoría y borra el destino: las opciones son otras.
+ *
+ * Va en el manejador del control y no en un `watch` sobre `goalTargetKind`: el
+ * `watch` también se dispararía al poblar el formulario para editar —que fija el
+ * tipo y después el destino—, y lo borraría dejando «Guardar» deshabilitado.
+ */
+function changeGoalTargetKind(kind: GoalTargetKind) {
+	goalTargetKind.value = kind;
 	goalTargetValue.value = '';
-});
+}
 
 /** El nombre visible de un destino: el de la aplicación vista, o el de la categoría. */
 function goalTargetLabel(kind: GoalTargetKind, value: string): string {
@@ -376,11 +397,16 @@ function editGoal(goal: Goal) {
 	goalMinutes.value = String(goal.threshold.minutes);
 }
 
-/** Guarda la meta que se está armando o editando y limpia el formulario. */
+/**
+ * Guarda la meta que se está armando o editando y limpia el formulario.
+ *
+ * Al editar se pasa la clave original: si se le cambió el destino, hay que sacar
+ * la meta vieja además de la del destino nuevo, o quedaría duplicada la original.
+ */
 async function saveGoal() {
 	const goal = draftGoal.value;
 	if (!goal) return;
-	await goals.upsert(goal);
+	await goals.upsert(goal, editingKey.value ?? undefined);
 	if (!goals.error.value) resetGoalForm();
 }
 
@@ -516,22 +542,22 @@ onMounted(async () => {
 					:options="goalTargetKindOptions"
 					:label="t('views.screenTime.goals.target.label')"
 					variant="chips"
-					:disabled="goals.busy.value"
-					@update:model-value="(value: GoalTargetKind | null) => { if (value) goalTargetKind = value; }"
+					:disabled="goalFormDisabled"
+					@update:model-value="(value: GoalTargetKind | null) => { if (value) changeGoalTargetKind(value); }"
 				/>
 				<SelectField
 					v-model="goalTargetValue"
 					class="min-w-40 flex-1"
 					:label="t('views.screenTime.goals.targetField')"
 					:options="goalTargetOptions"
-					:disabled="goals.busy.value"
+					:disabled="goalFormDisabled"
 				/>
 				<SegmentedControl
 					:model-value="goalThresholdKind"
 					:options="goalThresholdKindOptions"
 					:label="t('views.screenTime.goals.threshold.label')"
 					variant="chips"
-					:disabled="goals.busy.value"
+					:disabled="goalFormDisabled"
 					@update:model-value="(value: GoalThresholdKind | null) => { if (value) goalThresholdKind = value; }"
 				/>
 				<TextInput
@@ -541,13 +567,13 @@ onMounted(async () => {
 					:placeholder="t('views.screenTime.goals.minutesPlaceholder')"
 					:ariaLabel="t('views.screenTime.goals.minutes')"
 					:invalid="goalMinutes.trim() !== '' && !draftGoal"
-					:disabled="goals.busy.value"
+					:disabled="goalFormDisabled"
 				/>
 				<ActionButton
 					variant="primary"
 					icon="list-add"
 					:label="editingKey ? t('views.screenTime.goals.save') : t('views.screenTime.goals.add')"
-					:disabled="goals.busy.value || !draftGoal"
+					:disabled="goalFormDisabled || !draftGoal"
 					@click="saveGoal"
 				/>
 				<ActionButton

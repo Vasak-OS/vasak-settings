@@ -30,15 +30,28 @@ const defaultDeps: GoalsDeps = {
 	write: writeConfig,
 };
 
-export function useScreenTimeGoals(
-	errorSaving: (reason: string) => string,
-	deps: Partial<GoalsDeps> = {}
-) {
+/** Los textos de los errores, ya traducidos: el composable no sabe de idiomas. */
+export interface GoalsMessages {
+	saving: (reason: string) => string;
+	loading: (reason: string) => string;
+}
+
+export function useScreenTimeGoals(messages: GoalsMessages, deps: Partial<GoalsDeps> = {}) {
 	const { read, write } = { ...defaultDeps, ...deps };
 
 	const goals = ref<Goal[]>([]);
 	const busy = ref(false);
 	const error = ref('');
+	/**
+	 * Si la carga inicial leyó el archivo de verdad.
+	 *
+	 * Sin esto, una carga que falla deja la lista vacía sin avisar, y un guardado
+	 * posterior —que lee la config fresca y reemplaza toda la sección— borraría en
+	 * silencio las metas que había en el archivo. Hasta que una carga funcione no
+	 * se deja agregar, editar ni borrar. Una lista vacía de una carga que **sí**
+	 * funcionó queda `ready`: se puede agregar la primera meta.
+	 */
+	const ready = ref(false);
 
 	/** Deja escrita la lista sobre una configuración recién leída, y la refleja. */
 	const persist = async (next: Goal[]) => {
@@ -53,33 +66,40 @@ export function useScreenTimeGoals(
 			await write(config);
 		} catch (err) {
 			goals.value = previous;
-			error.value = errorSaving(String(err));
+			error.value = messages.saving(String(err));
 		} finally {
 			busy.value = false;
 		}
 	};
 
-	/** Carga las metas del archivo. Sin archivo legible, queda la lista vacía. */
+	/**
+	 * Carga las metas del archivo. Si no se puede leer, muestra el error y deja la
+	 * pantalla bloqueada (`ready` en falso) para no pisar lo que el archivo tenga.
+	 */
 	const load = async () => {
 		try {
 			goals.value = readGoals(await read());
-		} catch {
-			// Sin configuración, no hay metas que mostrar.
+			error.value = '';
+			ready.value = true;
+		} catch (err) {
+			error.value = messages.loading(String(err));
 		}
 	};
 
-	/** Agrega la meta, o reemplaza la que ya apuntaba a ese destino. */
-	const upsert = async (goal: Goal) => {
+	/** Agrega la meta nueva, reemplazando la del mismo destino y, al editar, la de la clave original. */
+	const upsert = async (goal: Goal, previousKey?: string) => {
+		if (!ready.value) return;
 		const key = goalKey(goal);
-		const rest = goals.value.filter((g) => goalKey(g) !== key);
+		const rest = goals.value.filter((g) => goalKey(g) !== key && goalKey(g) !== previousKey);
 		await persist([...rest, goal]);
 	};
 
 	/** Borra la meta de ese destino. */
 	const remove = async (goal: Goal) => {
+		if (!ready.value) return;
 		const key = goalKey(goal);
 		await persist(goals.value.filter((g) => goalKey(g) !== key));
 	};
 
-	return { goals, busy, error, load, upsert, remove };
+	return { goals, busy, error, ready, load, upsert, remove };
 }

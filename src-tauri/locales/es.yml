@@ -454,6 +454,7 @@ views:
       remove: Quitar
       empty: Todavía no pusiste ninguna meta.
       errorSaving: "No se pudo guardar la meta: {0}"
+      errorLoading: "No se pudieron leer las metas: {0}"
       item:
         limit: "≤ {0}/día en {1}"
         target: "≥ {0} en {1}"

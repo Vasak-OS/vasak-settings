@@ -41,10 +41,30 @@ describe('readGoals', () => {
 		]);
 	});
 
-	test('un limit inválido deja pasar al target válido', () => {
-		expect(readGoals({ goals: [{ app: 'a', limit_minutes: 0, target_minutes: 30 }] })).toEqual([
+	test('un limit en cero manda: la meta se descarta sin caer en el target (como el daemon)', () => {
+		expect(readGoals({ goals: [{ app: 'a', limit_minutes: 0, target_minutes: 30 }] })).toEqual([]);
+	});
+
+	test('un limit que no es entero ≥ 0 (negativo, decimal, cadena) deja pasar al target válido', () => {
+		for (const limit of [-3, 2.5, 'x', '10', null, true]) {
+			expect(
+				readGoals({ goals: [{ app: 'a', limit_minutes: limit, target_minutes: 30 }] })
+			).toEqual([app('a', 30, 'target')]);
+		}
+	});
+
+	test('un limit ausente deja pasar al target', () => {
+		expect(readGoals({ goals: [{ app: 'a', target_minutes: 30 }] })).toEqual([
 			app('a', 30, 'target'),
 		]);
+	});
+
+	test('con un limit inválido y un target también inválido se descarta', () => {
+		for (const target of [0, -1, 1.5, '30', undefined]) {
+			expect(
+				readGoals({ goals: [{ app: 'a', limit_minutes: -3, target_minutes: target }] })
+			).toEqual([]);
+		}
 	});
 
 	test('descarta las entradas inválidas sin tirar las demás', () => {

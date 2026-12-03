@@ -453,6 +453,7 @@ views:
       remove: Remove
       empty: You haven't set any goals yet.
       errorSaving: "Could not save the goal: {0}"
+      errorLoading: "Could not read the goals: {0}"
       item:
         limit: "≤ {0}/day on {1}"
         target: "≥ {0} on {1}"

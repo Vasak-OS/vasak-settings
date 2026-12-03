@@ -42,11 +42,30 @@ function readTarget(entry: Record<string, unknown>): Goal['target'] | null {
 	return null;
 }
 
-/** El umbral de una entrada cruda, prefiriendo `limit_minutes` como el daemon. */
+/**
+ * Un entero JSON ≥ 0, como `serde_json::Value::as_u64` del daemon: rechaza
+ * negativos, decimales y cadenas. Es lo que decide qué rama de umbral se toma,
+ * aparte del filtro «> 0» de más abajo.
+ */
+function asU64(value: unknown): number | null {
+	return typeof value === 'number' && Number.isInteger(value) && value >= 0 ? value : null;
+}
+
+/**
+ * El umbral de una entrada cruda, con la misma lógica que el daemon (`parse_goal`).
+ *
+ * `limit_minutes` manda cuando es un entero ≥ 0: si queda en 0 la meta se
+ * descarta, **sin** caer en `target_minutes`. Sólo cuando `limit_minutes` no es
+ * un entero ≥ 0 (ausente, negativo, decimal o cadena) se mira `target_minutes`.
+ * Leerlo distinto activaría metas que el daemon ignora: `{ limit_minutes: 0,
+ * target_minutes: 30 }` se vería como objetivo de 30 y, al guardar, se escribiría
+ * como `target_minutes: 30`, que el daemon sí cuenta.
+ */
 function readThreshold(entry: Record<string, unknown>): Goal['threshold'] | null {
-	if (isPositiveInt(entry.limit_minutes)) return { kind: 'limit', minutes: entry.limit_minutes };
-	if (isPositiveInt(entry.target_minutes)) return { kind: 'target', minutes: entry.target_minutes };
-	return null;
+	const limit = asU64(entry.limit_minutes);
+	if (limit !== null) return limit > 0 ? { kind: 'limit', minutes: limit } : null;
+	const target = asU64(entry.target_minutes);
+	return target !== null && target > 0 ? { kind: 'target', minutes: target } : null;
 }
 
 /** La clave que identifica a qué apunta una meta: no hay dos metas al mismo destino. */
