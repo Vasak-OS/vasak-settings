@@ -27,13 +27,16 @@ import {
 	ProgressBar,
 	SegmentedControl,
 	type SegmentedOption,
+	SelectField,
 	StatTile,
 	SwitchToggle,
+	TextInput,
 	ThemeIcon,
 } from '@vasakgroup/vue-libvasak';
-import { computed, onMounted, ref } from 'vue';
+import { computed, onMounted, ref, watch } from 'vue';
 import AppIcon from '@/components/permissions/AppIcon.vue';
 import { useGamificationSettings } from '@/composables/useGamificationSettings';
+import { useScreenTimeGoals } from '@/composables/useScreenTimeGoals';
 import { useScreenTimeSettings } from '@/composables/useScreenTimeSettings';
 import {
 	exportScreenTime,
@@ -43,6 +46,13 @@ import {
 } from '@/services/health.service';
 import { readScreenTimeEnabled } from '@/utils/config-values';
 import { achievementIcon, achievementKey, type GamificationProgress } from '@/utils/gamification';
+import {
+	type Goal,
+	type GoalTargetKind,
+	type GoalThresholdKind,
+	goalKey,
+	makeGoal,
+} from '@/utils/goals';
 import {
 	aggregateByApp,
 	aggregateByCategory,
@@ -251,7 +261,128 @@ const settings = useScreenTimeSettings(
 const { enabled, busy, confirmingClear, successMessage } = settings;
 const exporting = ref(false);
 const exportError = ref('');
-const error = computed(() => settings.error.value || loadError.value || exportError.value);
+
+/**
+ * Las metas de tiempo de pantalla: un tope o un objetivo de minutos por día, por
+ * aplicación o por categoría. No hay método de D-Bus: esto escribe la sección
+ * `goals` de `vasak.conf` y el servicio la relee por tick. La lógica pura
+ * —parsear, validar, formatear— vive en `utils/goals`.
+ */
+const goals = useScreenTimeGoals((reason) =>
+	t('views.screenTime.goals.errorSaving').replace('{0}', reason)
+);
+
+const error = computed(
+	() => settings.error.value || loadError.value || exportError.value || goals.error.value
+);
+
+// Lo que la persona está armando o editando.
+const goalTargetKind = ref<GoalTargetKind>('app');
+const goalTargetValue = ref('');
+const goalThresholdKind = ref<GoalThresholdKind>('limit');
+/** Los minutos como texto: `TextInput` modela cadenas; se parsean al validar. */
+const goalMinutes = ref('');
+/** La clave de la meta que se está editando, o `null` si se está agregando. */
+const editingKey = ref<string | null>(null);
+
+const goalTargetKindOptions = computed<SegmentedOption<GoalTargetKind>[]>(() => [
+	{ value: 'app', label: t('views.screenTime.goals.target.app') },
+	{ value: 'category', label: t('views.screenTime.goals.target.category') },
+]);
+const goalThresholdKindOptions = computed<SegmentedOption<GoalThresholdKind>[]>(() => [
+	{ value: 'limit', label: t('views.screenTime.goals.threshold.limit') },
+	{ value: 'target', label: t('views.screenTime.goals.threshold.target') },
+]);
+
+/**
+ * Qué destinos se ofrecen, con un marcador de posición primero.
+ *
+ * Son los que el informe cargado ya vio —el servicio compara la meta contra la
+ * categoría exacta que informa cada aplicación, así que ofrecer sólo lo visto
+ * evita metas que nunca van a coincidir (shortcut: no se puede fijar meta a algo
+ * sin uso todavía; se amplía si alguien lo pide)—. Al editar se suma el destino
+ * de la meta por si ya no aparece en el informe actual, para que siga elegible.
+ */
+const goalTargetOptions = computed(() => {
+	const placeholder = { value: '', label: t('views.screenTime.goals.chooseTarget') };
+	const seen =
+		goalTargetKind.value === 'app'
+			? byApp.value.map((a) => ({ value: a.app_id, label: a.name }))
+			: byCategory.value
+					.filter((c) => c.category)
+					.map((c) => ({ value: c.category, label: categoryName(c.category) }));
+	const current = goalTargetValue.value;
+	if (current && !seen.some((o) => o.value === current)) {
+		seen.unshift({ value: current, label: goalTargetLabel(goalTargetKind.value, current) });
+	}
+	return [placeholder, ...seen];
+});
+
+/** La meta que se arma con lo elegido, o `null` si todavía no es válida. */
+const draftGoal = computed(() =>
+	makeGoal(
+		goalTargetKind.value,
+		goalTargetValue.value,
+		goalThresholdKind.value,
+		Number.parseInt(goalMinutes.value, 10)
+	)
+);
+
+// Cambiar entre aplicación y categoría borra el destino: las opciones son otras.
+watch(goalTargetKind, () => {
+	goalTargetValue.value = '';
+});
+
+/** El nombre visible de un destino: el de la aplicación vista, o el de la categoría. */
+function goalTargetLabel(kind: GoalTargetKind, value: string): string {
+	if (kind === 'category') return categoryName(value);
+	return byApp.value.find((a) => a.app_id === value)?.name ?? value;
+}
+
+/** El icono de un destino, del tema: el de la aplicación o el de la categoría. */
+function goalTargetIcon(goal: Goal): string {
+	if (goal.target.kind === 'category') return categoryIcon(goal.target.value);
+	return (
+		byApp.value.find((a) => a.app_id === goal.target.value)?.icon ?? 'application-x-executable'
+	);
+}
+
+/** Una meta escrita como la lee quien la puso: «≤ 30 min/día en Firefox». */
+function goalDescription(goal: Goal): string {
+	const key =
+		goal.threshold.kind === 'limit'
+			? 'views.screenTime.goals.item.limit'
+			: 'views.screenTime.goals.item.target';
+	return t(key)
+		.replace('{0}', formatDuration(goal.threshold.minutes * 60000))
+		.replace('{1}', goalTargetLabel(goal.target.kind, goal.target.value));
+}
+
+/** Deja el formulario como para agregar una meta nueva. */
+function resetGoalForm() {
+	editingKey.value = null;
+	goalTargetKind.value = 'app';
+	goalTargetValue.value = '';
+	goalThresholdKind.value = 'limit';
+	goalMinutes.value = '';
+}
+
+/** Carga una meta en el formulario para editarla. */
+function editGoal(goal: Goal) {
+	editingKey.value = goalKey(goal);
+	goalTargetKind.value = goal.target.kind;
+	goalTargetValue.value = goal.target.value;
+	goalThresholdKind.value = goal.threshold.kind;
+	goalMinutes.value = String(goal.threshold.minutes);
+}
+
+/** Guarda la meta que se está armando o editando y limpia el formulario. */
+async function saveGoal() {
+	const goal = draftGoal.value;
+	if (!goal) return;
+	await goals.upsert(goal);
+	if (!goals.error.value) resetGoalForm();
+}
 
 /** El rango con el que se cargó el informe que está en pantalla, para exportar
  * eso y no un rango recalculado (que a la medianoche podría dar otro día). */
@@ -331,7 +462,7 @@ onMounted(async () => {
 		// Si la configuración no se pudo leer, el estado real llega igual con el
 		// informe de abajo.
 	}
-	await Promise.all([load(), loadProgress()]);
+	await Promise.all([load(), loadProgress(), goals.load()]);
 });
 </script>
 
@@ -370,6 +501,102 @@ onMounted(async () => {
 					@update:model-value="(value) => settings.toggle(value)"
 				/>
 			</div>
+		</ConfigSection>
+
+		<!-- Las metas: un tope o un objetivo de minutos por día, por aplicación o
+		     por categoría. Se escriben en `vasak.conf`; el servicio las relee y
+		     avisa al cruzar el umbral del día. -->
+		<ConfigSection
+			:title="t('views.screenTime.goals.title')"
+			:description="t('views.screenTime.goals.description')"
+		>
+			<form class="flex flex-wrap items-end gap-2" @submit.prevent="saveGoal">
+				<SegmentedControl
+					:model-value="goalTargetKind"
+					:options="goalTargetKindOptions"
+					:label="t('views.screenTime.goals.target.label')"
+					variant="chips"
+					:disabled="goals.busy.value"
+					@update:model-value="(value: GoalTargetKind | null) => { if (value) goalTargetKind = value; }"
+				/>
+				<SelectField
+					v-model="goalTargetValue"
+					class="min-w-40 flex-1"
+					:label="t('views.screenTime.goals.targetField')"
+					:options="goalTargetOptions"
+					:disabled="goals.busy.value"
+				/>
+				<SegmentedControl
+					:model-value="goalThresholdKind"
+					:options="goalThresholdKindOptions"
+					:label="t('views.screenTime.goals.threshold.label')"
+					variant="chips"
+					:disabled="goals.busy.value"
+					@update:model-value="(value: GoalThresholdKind | null) => { if (value) goalThresholdKind = value; }"
+				/>
+				<TextInput
+					v-model="goalMinutes"
+					type="number"
+					class="w-28"
+					:placeholder="t('views.screenTime.goals.minutesPlaceholder')"
+					:ariaLabel="t('views.screenTime.goals.minutes')"
+					:invalid="goalMinutes.trim() !== '' && !draftGoal"
+					:disabled="goals.busy.value"
+				/>
+				<ActionButton
+					variant="primary"
+					icon="list-add"
+					:label="editingKey ? t('views.screenTime.goals.save') : t('views.screenTime.goals.add')"
+					:disabled="goals.busy.value || !draftGoal"
+					@click="saveGoal"
+				/>
+				<ActionButton
+					v-if="editingKey"
+					variant="secondary"
+					icon="edit-undo"
+					:label="t('common.cancel')"
+					:disabled="goals.busy.value"
+					@click="resetGoalForm"
+				/>
+			</form>
+
+			<p v-if="goals.goals.value.length === 0" class="text-sm text-tx-muted">
+				{{ t('views.screenTime.goals.empty') }}
+			</p>
+			<ul v-else class="flex flex-col gap-2">
+				<li
+					v-for="goal in goals.goals.value"
+					:key="goalKey(goal)"
+					class="flex items-center gap-3 rounded-corner-m border border-ui-border bg-ui-surface/70 p-3"
+				>
+					<AppIcon v-if="goal.target.kind === 'app'" :name="goalTargetIcon(goal)" />
+					<span
+						v-else
+						class="flex size-9 shrink-0 items-center justify-center overflow-hidden rounded-corner-xs border border-ui-border bg-ui-bg/60"
+					>
+						<ThemeIcon :name="goalTargetIcon(goal)" :size="24" type="symbol" />
+					</span>
+					<p class="min-w-0 flex-1 truncate text-sm text-tx-main">{{ goalDescription(goal) }}</p>
+					<div class="flex shrink-0 gap-2">
+						<ActionButton
+							variant="secondary"
+							size="sm"
+							icon="document-edit"
+							:label="t('views.screenTime.goals.edit')"
+							:disabled="goals.busy.value"
+							@click="editGoal(goal)"
+						/>
+						<ActionButton
+							variant="secondary"
+							size="sm"
+							icon="list-remove"
+							:label="t('views.screenTime.goals.remove')"
+							:disabled="goals.busy.value"
+							@click="goals.remove(goal)"
+						/>
+					</div>
+				</li>
+			</ul>
 		</ConfigSection>
 
 		<EmptyState

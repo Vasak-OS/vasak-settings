@@ -431,6 +431,32 @@ views:
     loading: Cargando el tiempo de pantalla…
     errorLoading: "No se pudo leer el tiempo de pantalla: {0}"
     errorSaving: "No se pudo guardar la preferencia: {0}"
+    goals:
+      title: Metas
+      description: >-
+        Ponete un tope para no pasar o un objetivo para alcanzar, por aplicación
+        o por categoría. Al cruzar el umbral del día, el equipo te avisa.
+      target:
+        label: Destino
+        app: Aplicación
+        category: Categoría
+      targetField: Aplicación o categoría
+      chooseTarget: Elegí un destino
+      threshold:
+        label: Tipo
+        limit: Tope
+        target: Objetivo
+      minutes: Minutos por día
+      minutesPlaceholder: Minutos
+      add: Agregar meta
+      save: Guardar
+      edit: Editar
+      remove: Quitar
+      empty: Todavía no pusiste ninguna meta.
+      errorSaving: "No se pudo guardar la meta: {0}"
+      item:
+        limit: "≤ {0}/día en {1}"
+        target: "≥ {0} en {1}"
     periodLabel: Período
     period:
       today: Hoy
