@@ -1537,6 +1537,12 @@ views:
     systemLanguageDescription: Sets the main language of the system. Requires
       signing out to apply completely.
     language: Language
+    addLanguage: Language to add
+    addLanguageDescription: Can't find the language you want? Add a new one so you can
+      select it.
+    add: Add
+    languageAdded: "Language {0} added. You can select it now."
+    addLanguageError: "Error adding the language: {0}"
     keyboardLayout: Keyboard layout
     keyboardLayoutDescription: Select the main layout and an optional secondary one
       to switch between them.

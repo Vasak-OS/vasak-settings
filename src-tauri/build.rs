@@ -91,6 +91,8 @@ fn main() {
             "wallpaper_pixels",
             "apply_monitor_layout",
             "get_available_locales",
+            "get_installable_locales",
+            "generate_locale",
             "get_current_locale",
             "set_system_locale",
             "get_available_keyboard_layouts",

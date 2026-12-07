@@ -1541,6 +1541,12 @@ views:
     systemLanguageDescription: Establece el idioma principal del sistema. Requiere
       reinicio de sesión para aplicar completamente.
     language: Idioma
+    addLanguage: Idioma a agregar
+    addLanguageDescription: ¿No está el idioma que buscás? Agregá uno nuevo para poder
+      seleccionarlo.
+    add: Agregar
+    languageAdded: "Idioma {0} agregado. Ya podés seleccionarlo."
+    addLanguageError: "Error al agregar el idioma: {0}"
     keyboardLayout: Distribución del teclado
     keyboardLayoutDescription: Seleccioná la distribución principal y una secundaria
       opcional para cambiar entre ellas.

@@ -240,6 +240,8 @@ pub fn run() {
             commands::wallpaper_colors::wallpaper_pixels,
             commands::monitors::apply_monitor_layout,
             commands::language::get_available_locales,
+            commands::language::get_installable_locales,
+            commands::language::generate_locale,
             commands::language::get_current_locale,
             commands::language::set_system_locale,
             commands::language::get_available_keyboard_layouts,

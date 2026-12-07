@@ -9,11 +9,13 @@ import {
 } from '@vasakgroup/vue-libvasak';
 import { computed, onMounted, ref } from 'vue';
 import {
+	generateLocale,
 	getAvailableKeyboardLayouts,
 	getAvailableKeyboardSwitchOptions,
 	getAvailableKeyboardVariants,
 	getAvailableLocales,
 	getCurrentLocale,
+	getInstallableLocales,
 	getKeyboardLayoutsFromWayfire,
 	type KeyboardLayout,
 	setKeyboardLayouts,
@@ -33,6 +35,10 @@ const success = ref('');
 const availableLocales = ref<string[]>([]);
 const currentLocaleMap = ref<Record<string, string>>({});
 
+const installableLocales = ref<string[]>([]);
+const localeToAdd = ref('');
+const adding = ref(false);
+
 const availableLayouts = ref<KeyboardLayout[]>([]);
 const availableVariants = ref<KeyboardLayout[]>([]);
 const availableSwitchOptions = ref<KeyboardLayout[]>([]);
@@ -44,6 +50,10 @@ const switchOption = ref('');
 const currentLocale = computed(() => currentLocaleMap.value.LANG || '');
 
 const localeOptions = computed(() => availableLocales.value.map((l) => ({ label: l, value: l })));
+
+const installableOptions = computed(() =>
+	installableLocales.value.map((l) => ({ label: l, value: l }))
+);
 
 const layoutOptions = computed(() =>
 	availableLayouts.value.map((l) => ({
@@ -87,14 +97,16 @@ async function loadData() {
 	loading.value = true;
 	error.value = '';
 	try {
-		const [locales, localeMap, layouts, switchOptions, wayfire] = await Promise.all([
+		const [locales, installable, localeMap, layouts, switchOptions, wayfire] = await Promise.all([
 			getAvailableLocales(),
+			getInstallableLocales(),
 			getCurrentLocale(),
 			getAvailableKeyboardLayouts(),
 			getAvailableKeyboardSwitchOptions(),
 			getKeyboardLayoutsFromWayfire(),
 		]);
 		availableLocales.value = locales;
+		installableLocales.value = installable;
 		currentLocaleMap.value = localeMap;
 		availableLayouts.value = layouts;
 		availableSwitchOptions.value = switchOptions;
@@ -149,6 +161,33 @@ function selectLayout2(value: string) {
 		switchOption.value = '';
 	} else if (!switchOption.value) {
 		switchOption.value = DEFAULT_SWITCH_OPTION;
+	}
+}
+
+/**
+ * Enables a locale the system hasn't generated yet, then selects it: locale-gen
+ * (via polkit) makes it real, and getAvailableLocales picks it up so the system
+ * language dropdown can offer it.
+ */
+async function addLanguage() {
+	if (!localeToAdd.value) return;
+	const locale = localeToAdd.value;
+	adding.value = true;
+	error.value = '';
+	success.value = '';
+	try {
+		await generateLocale(locale);
+		[availableLocales.value, installableLocales.value] = await Promise.all([
+			getAvailableLocales(),
+			getInstallableLocales(),
+		]);
+		currentLocaleMap.value.LANG = locale;
+		localeToAdd.value = '';
+		success.value = t('views.languageKeyboard.languageAdded').replace('{0}', locale);
+	} catch (e) {
+		error.value = t('views.languageKeyboard.addLanguageError').replace('{0}', String(e));
+	} finally {
+		adding.value = false;
 	}
 }
 
@@ -224,6 +263,31 @@ onMounted(loadData);
 					>
 						{{ saving ? t('common.saving') : t('common.apply') }}
 					</button>
+				</div>
+
+				<div class="mt-4 border-t border-ui-border pt-4">
+					<p class="mb-2 text-sm text-tx-muted">
+						{{ t('views.languageKeyboard.addLanguageDescription') }}
+					</p>
+					<div class="flex items-end gap-3">
+						<div class="flex-1">
+							<FormGroup :label="t('views.languageKeyboard.addLanguage')">
+								<SelectField
+									:modelValue="localeToAdd"
+									:options="installableOptions"
+									@update:modelValue="(v: string) => localeToAdd = v"
+								/>
+							</FormGroup>
+						</div>
+						<button
+							type="button"
+							:disabled="adding || !localeToAdd"
+							class="rounded-corner-m bg-primary px-4 py-2 text-sm font-medium text-tx-on-primary transition-opacity disabled:opacity-50 hover:opacity-90"
+							@click="addLanguage"
+						>
+							{{ adding ? t('common.saving') : t('views.languageKeyboard.add') }}
+						</button>
+					</div>
 				</div>
 			</ConfigSection>
 
