@@ -507,6 +507,10 @@ pub async fn get_keyboard_layouts_from_wayfire() -> Result<KeyboardSettings, Str
 const SUPPORTED_PATH: &str = "/usr/share/i18n/SUPPORTED";
 const LOCALE_GEN_PATH: &str = "/etc/locale.gen";
 
+/// Serializa las reescrituras de locale.gen entre llamadas concurrentes a
+/// `generate_locale` (ver allí).
+static LOCALE_GEN_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 /// The `"<locale> <charset>"` entries of glibc's SUPPORTED list, e.g.
 /// `("es_AR.UTF-8", "UTF-8")`.
 fn parse_supported(content: &str) -> Vec<(String, String)> {
@@ -654,6 +658,15 @@ pub async fn generate_locale(locale: String) -> Result<(), String> {
         .find(|(l, _)| *l == locale)
         .map(|(_, c)| c)
         .ok_or_else(|| format!("Locale desconocido: {}", locale))?;
+
+    // locale.gen se lee, se transforma y se reescribe entero: sin serializar, dos
+    // habilitaciones a la vez se pisarían. El cuerpo no tiene `.await`, así que
+    // sostener el guard hasta el final es seguro. (Una edición externa durante el
+    // prompt de pkexec queda fuera de alcance: baja prioridad en una app de
+    // ajustes de un solo usuario, y la escritura ya es atómica.)
+    let _guard = LOCALE_GEN_LOCK
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
 
     let updated = enable_locale(&read_locale_gen()?, &locale, &charset);
 
