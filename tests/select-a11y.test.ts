@@ -43,7 +43,7 @@ describe('LanguageKeyboardView', () => {
 		const selects = source.match(/<SelectField\b[^>]*>/g) ?? [];
 		expect(selects.length).toBe(6);
 		for (const tag of selects) {
-			expect(tag).toMatch(/:label="selectAccessibleName\(/);
+			expect(tag).toMatch(/v-bind="\{ 'aria-label': selectAccessibleName\(/);
 		}
 	});
 });

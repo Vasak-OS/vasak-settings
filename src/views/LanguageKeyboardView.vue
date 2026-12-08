@@ -274,7 +274,7 @@ onMounted(() => {
 						<FormGroup :label="t('views.languageKeyboard.language')" html-for="system-language">
 							<SelectField
 								id="system-language"
-								:label="selectAccessibleName(t('views.languageKeyboard.language'), localeOptions, currentLocale)"
+								v-bind="{ 'aria-label': selectAccessibleName(t('views.languageKeyboard.language'), localeOptions, currentLocale) }"
 								:modelValue="currentLocale"
 								:options="localeOptions"
 								@update:modelValue="(v: string) => currentLocaleMap.LANG = v"
@@ -300,7 +300,7 @@ onMounted(() => {
 							<FormGroup :label="t('views.languageKeyboard.addLanguage')" html-for="add-language">
 								<SelectField
 									id="add-language"
-									:label="selectAccessibleName(t('views.languageKeyboard.addLanguage'), installableOptions, localeToAdd)"
+									v-bind="{ 'aria-label': selectAccessibleName(t('views.languageKeyboard.addLanguage'), installableOptions, localeToAdd) }"
 									:modelValue="localeToAdd"
 									:options="installableOptions"
 									@update:modelValue="(v: string) => localeToAdd = v"
@@ -327,7 +327,7 @@ onMounted(() => {
 					<FormGroup :label="t('views.languageKeyboard.primaryLayout')" html-for="primary-layout">
 						<SelectField
 							id="primary-layout"
-							:label="selectAccessibleName(t('views.languageKeyboard.primaryLayout'), layout1Options, layout1)"
+							v-bind="{ 'aria-label': selectAccessibleName(t('views.languageKeyboard.primaryLayout'), layout1Options, layout1) }"
 							:modelValue="layout1"
 							:options="layout1Options"
 							@update:modelValue="selectLayout1"
@@ -336,7 +336,7 @@ onMounted(() => {
 					<FormGroup :label="t('views.languageKeyboard.secondaryLayout')" html-for="secondary-layout">
 						<SelectField
 							id="secondary-layout"
-							:label="selectAccessibleName(t('views.languageKeyboard.secondaryLayout'), layout2Options, layout2)"
+							v-bind="{ 'aria-label': selectAccessibleName(t('views.languageKeyboard.secondaryLayout'), layout2Options, layout2) }"
 							:modelValue="layout2"
 							:options="layout2Options"
 							@update:modelValue="selectLayout2"
@@ -345,7 +345,7 @@ onMounted(() => {
 					<FormGroup :label="t('views.languageKeyboard.variant')" html-for="layout-variant">
 						<SelectField
 							id="layout-variant"
-							:label="selectAccessibleName(t('views.languageKeyboard.variant'), variantOptions, layoutVariant)"
+							v-bind="{ 'aria-label': selectAccessibleName(t('views.languageKeyboard.variant'), variantOptions, layoutVariant) }"
 							:modelValue="layoutVariant"
 							:options="variantOptions"
 							@update:modelValue="(v: string) => layoutVariant = v"
@@ -354,7 +354,7 @@ onMounted(() => {
 					<FormGroup v-if="layout2" :label="t('views.languageKeyboard.switchShortcut')" html-for="switch-shortcut">
 						<SelectField
 							id="switch-shortcut"
-							:label="selectAccessibleName(t('views.languageKeyboard.switchShortcut'), switchOptionChoices, switchOption)"
+							v-bind="{ 'aria-label': selectAccessibleName(t('views.languageKeyboard.switchShortcut'), switchOptionChoices, switchOption) }"
 							:modelValue="switchOption"
 							:options="switchOptionChoices"
 							@update:modelValue="(v: string) => switchOption = v"
