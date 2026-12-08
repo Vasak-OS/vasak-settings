@@ -134,6 +134,8 @@
     "allow-wallpaper-pixels",
     "allow-apply-monitor-layout",
     "allow-get-available-locales",
+    "allow-get-installable-locales",
+    "allow-generate-locale",
     "allow-get-current-locale",
     "allow-set-system-locale",
     "allow-get-available-keyboard-layouts",

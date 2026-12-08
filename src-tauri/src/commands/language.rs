@@ -502,9 +502,188 @@ pub async fn get_keyboard_layouts_from_wayfire() -> Result<KeyboardSettings, Str
     })
 }
 
+/// glibc's catalogue of every locale that can be generated, and the file
+/// `locale-gen` reads to decide which ones to build.
+const SUPPORTED_PATH: &str = "/usr/share/i18n/SUPPORTED";
+const LOCALE_GEN_PATH: &str = "/etc/locale.gen";
+
+/// The `"<locale> <charset>"` entries of glibc's SUPPORTED list, e.g.
+/// `("es_AR.UTF-8", "UTF-8")`.
+fn parse_supported(content: &str) -> Vec<(String, String)> {
+    content
+        .lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty() && !l.starts_with('#'))
+        .filter_map(|l| {
+            let (locale, charset) = l.split_once(char::is_whitespace)?;
+            Some((locale.trim().to_string(), charset.trim().to_string()))
+        })
+        .collect()
+}
+
+fn read_supported() -> Result<Vec<(String, String)>, String> {
+    let content = std::fs::read_to_string(SUPPORTED_PATH)
+        .map_err(|e| format!("No se pudo leer {}: {}", SUPPORTED_PATH, e))?;
+    Ok(parse_supported(&content))
+}
+
+fn read_locale_gen() -> Result<String, String> {
+    std::fs::read_to_string(LOCALE_GEN_PATH)
+        .map_err(|e| format!("No se pudo leer {}: {}", LOCALE_GEN_PATH, e))
+}
+
+/// The catalogue entries worth offering: not generated yet, and named with an
+/// explicit UTF-8 codeset. `localectl list-locales` (default systemd) lists only
+/// those (`en_US.UTF-8`); it drops non-UTF-8 locales and bare names such as
+/// `aa_ER`, which the catalogue carries as `aa_ER UTF-8` (codeset in a separate
+/// field) but the system then generates as `aa_ER.UTF-8`. Offering the bare name
+/// would hand back a value the refreshed list can never show.
+fn installable_locales(
+    supported: Vec<(String, String)>,
+    generated: &std::collections::HashSet<String>,
+) -> Vec<String> {
+    let mut locales: Vec<String> = supported
+        .into_iter()
+        .map(|(locale, _)| locale)
+        .filter(|l| l.to_ascii_uppercase().contains(".UTF-8"))
+        .filter(|l| !generated.contains(l))
+        .collect();
+    locales.sort();
+    locales.dedup();
+    locales
+}
+
+/// The locales glibc knows how to build but the system has not generated yet:
+/// what `localectl list-locales` would start offering once they are enabled.
+#[tauri::command]
+pub async fn get_installable_locales() -> Result<Vec<String>, String> {
+    let generated: std::collections::HashSet<String> =
+        get_available_locales().await?.into_iter().collect();
+
+    let locales = installable_locales(read_supported()?, &generated);
+
+    log_debug(&format!("{} locales instalables", locales.len()));
+    Ok(locales)
+}
+
+/// Uncomments `locale`'s line in a locale.gen, or appends `"<locale> <charset>"`
+/// when the catalogue line is missing. Every other line is left byte for byte as
+/// it was: the file is shared with locales the user enabled elsewhere.
+fn enable_locale(content: &str, locale: &str, charset: &str) -> String {
+    let mut found = false;
+
+    let mut lines: Vec<String> = content
+        .lines()
+        .map(|line| {
+            // The line this owns is the one whose first token — after any
+            // leading `#` and spaces — is exactly `locale`.
+            let bare = line.trim_start_matches('#').trim_start();
+            if bare.split_whitespace().next() == Some(locale) {
+                found = true;
+                bare.to_string()
+            } else {
+                line.to_string()
+            }
+        })
+        .collect();
+
+    if !found {
+        lines.push(format!("{} {}", locale, charset));
+    }
+
+    let mut out = lines.join("\n");
+    out.push('\n');
+    out
+}
+
+/// Pipes the rewritten locale.gen through pkexec and runs `locale-gen`, both as
+/// root in one authentication prompt. The new file goes in on stdin, so the
+/// shell command stays a fixed string and nothing from the request is ever
+/// parsed as shell. It lands in a temporary file and replaces locale.gen by an
+/// atomic rename, so a write cut short can never leave the file empty or partial.
+fn write_locale_gen_and_generate(content: &str) -> Result<(), String> {
+    use std::io::Write;
+    use std::process::{Command, Stdio};
+
+    let mut child = Command::new("pkexec")
+        .args([
+            "sh",
+            "-c",
+            "set -e; tmp=$(mktemp /etc/locale.gen.XXXXXX); \
+             trap 'rm -f \"$tmp\"' EXIT; cat > \"$tmp\"; chmod 644 \"$tmp\"; \
+             mv \"$tmp\" /etc/locale.gen; locale-gen",
+        ])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|e| format!("Error al ejecutar pkexec: {}", e))?;
+
+    {
+        let mut stdin = child
+            .stdin
+            .take()
+            .ok_or_else(|| "No se pudo escribir en pkexec".to_string())?;
+        stdin
+            .write_all(content.as_bytes())
+            .map_err(|e| format!("Error al escribir locale.gen: {}", e))?;
+    } // stdin cerrado aquí: `cat` ve EOF.
+
+    let output = child
+        .wait_with_output()
+        .map_err(|e| format!("Error al esperar pkexec: {}", e))?;
+
+    if !output.status.success() {
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        return Err(format!("No se pudo generar el locale: {}", stderr));
+    }
+
+    Ok(())
+}
+
+/// Enables a new system language: uncomments it in locale.gen and runs
+/// locale-gen so `localectl` can then set it. `locale` must be one the
+/// catalogue lists — that is both the validation and where the charset to write
+/// comes from.
+#[tauri::command]
+pub async fn generate_locale(locale: String) -> Result<(), String> {
+    let locale = locale.trim().to_string();
+
+    let charset = read_supported()?
+        .into_iter()
+        .find(|(l, _)| *l == locale)
+        .map(|(_, c)| c)
+        .ok_or_else(|| format!("Locale desconocido: {}", locale))?;
+
+    let updated = enable_locale(&read_locale_gen()?, &locale, &charset);
+
+    write_locale_gen_and_generate(&updated)?;
+
+    log_debug(&format!("Locale {} generado", locale));
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn installable_deja_solo_utf8_no_generados() {
+        let supported = vec![
+            ("en_US.UTF-8".to_string(), "UTF-8".to_string()),
+            ("en_US".to_string(), "ISO-8859-1".to_string()), // no UTF-8: no se ofrece
+            ("aa_ER".to_string(), "UTF-8".to_string()), // UTF-8 sin codeset en el nombre: no se ofrece
+            ("es_AR.UTF-8".to_string(), "UTF-8".to_string()), // ya generado: no se ofrece
+            ("de_DE.UTF-8".to_string(), "UTF-8".to_string()),
+        ];
+        let generated: std::collections::HashSet<String> =
+            ["es_AR.UTF-8".to_string()].into_iter().collect();
+
+        assert_eq!(
+            installable_locales(supported, &generated),
+            vec!["de_DE.UTF-8", "en_US.UTF-8"]
+        );
+    }
 
     #[test]
     fn merging_keeps_options_this_page_knows_nothing_about() {
@@ -620,5 +799,81 @@ vwidth = 3
         let twice = apply_keyboard_settings(&once, "es,us", "", "grp:win_space_toggle");
 
         assert_eq!(once, twice, "the option list must not keep growing");
+    }
+
+    const LOCALE_GEN: &str = "# comentario de cabecera\n\
+#  en_US ISO-8859-1\n\
+#en_US ISO-8859-1\n\
+#en_US.UTF-8 UTF-8\n\
+#es_AR.UTF-8 UTF-8  \n\
+#es_ES.UTF-8 UTF-8\n\
+fr_FR.UTF-8 UTF-8\n";
+
+    #[test]
+    fn habilitar_un_locale_descomenta_solo_su_linea() {
+        let out = enable_locale(LOCALE_GEN, "es_AR.UTF-8", "UTF-8");
+
+        assert_eq!(
+            out,
+            LOCALE_GEN.replace("#es_AR.UTF-8 UTF-8  ", "es_AR.UTF-8 UTF-8  ")
+        );
+    }
+
+    #[test]
+    fn habilitar_distingue_un_locale_de_su_variante_utf8() {
+        let utf8 = enable_locale(LOCALE_GEN, "en_US.UTF-8", "UTF-8");
+        assert!(utf8.contains("\nen_US.UTF-8 UTF-8\n"));
+        assert!(utf8.contains("\n#en_US ISO-8859-1\n"), "no toca en_US");
+
+        let latin = enable_locale(LOCALE_GEN, "en_US", "ISO-8859-1");
+        assert!(latin.contains("\nen_US ISO-8859-1\n"));
+        assert!(
+            latin.contains("\n#en_US.UTF-8 UTF-8\n"),
+            "no toca en_US.UTF-8"
+        );
+    }
+
+    #[test]
+    fn habilitar_un_locale_ausente_lo_agrega_al_final_con_su_charset() {
+        let out = enable_locale(LOCALE_GEN, "de_DE.UTF-8", "UTF-8");
+
+        assert_eq!(out, format!("{}de_DE.UTF-8 UTF-8\n", LOCALE_GEN));
+    }
+
+    #[test]
+    fn habilitar_dos_veces_da_el_mismo_archivo() {
+        let once = enable_locale(LOCALE_GEN, "es_AR.UTF-8", "UTF-8");
+        let twice = enable_locale(&once, "es_AR.UTF-8", "UTF-8");
+        assert_eq!(once, twice);
+
+        let already = enable_locale(LOCALE_GEN, "fr_FR.UTF-8", "UTF-8");
+        assert_eq!(already, LOCALE_GEN);
+    }
+
+    #[test]
+    fn habilitar_siempre_termina_con_salto_de_linea() {
+        assert_eq!(
+            enable_locale("", "es_AR.UTF-8", "UTF-8"),
+            "es_AR.UTF-8 UTF-8\n"
+        );
+        assert!(enable_locale("#es_AR.UTF-8 UTF-8", "es_AR.UTF-8", "UTF-8").ends_with('\n'));
+    }
+
+    #[test]
+    fn el_catalogo_ignora_comentarios_y_lineas_vacias() {
+        let supported = "# cabecera\n\naa_DJ.UTF-8 UTF-8\n  \n#ab_XX UTF-8\nes_AR ISO-8859-1\n";
+
+        assert_eq!(
+            parse_supported(supported),
+            vec![
+                ("aa_DJ.UTF-8".to_string(), "UTF-8".to_string()),
+                ("es_AR".to_string(), "ISO-8859-1".to_string()),
+            ]
+        );
+    }
+
+    #[test]
+    fn el_catalogo_descarta_lineas_sin_charset() {
+        assert!(parse_supported("solo_locale\n").is_empty());
     }
 }

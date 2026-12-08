@@ -17,6 +17,16 @@ export async function getAvailableLocales(): Promise<string[]> {
 	return invoke<string[]>('get_available_locales');
 }
 
+/** Locales glibc can build but the system has not generated yet. */
+export async function getInstallableLocales(): Promise<string[]> {
+	return invoke<string[]>('get_installable_locales');
+}
+
+/** Generates a locale (locale-gen, via polkit) so it can then be selected. */
+export async function generateLocale(locale: string): Promise<void> {
+	return invoke('generate_locale', { locale });
+}
+
 export async function getCurrentLocale(): Promise<Record<string, string>> {
 	return invoke<Record<string, string>>('get_current_locale');
 }
