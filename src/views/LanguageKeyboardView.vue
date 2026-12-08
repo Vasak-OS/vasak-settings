@@ -242,8 +242,8 @@ async function saveLayouts() {
 }
 
 onMounted(() => {
-	loadData();
-	loadInstallable();
+	void loadData();
+	void loadInstallable();
 });
 </script>
 
