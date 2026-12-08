@@ -527,6 +527,30 @@ fn read_supported() -> Result<Vec<(String, String)>, String> {
     Ok(parse_supported(&content))
 }
 
+fn read_locale_gen() -> Result<String, String> {
+    std::fs::read_to_string(LOCALE_GEN_PATH)
+        .map_err(|e| format!("No se pudo leer {}: {}", LOCALE_GEN_PATH, e))
+}
+
+/// The catalogue entries worth offering: not generated yet, and UTF-8 only.
+/// `localectl list-locales` (default systemd) omits non-UTF-8 locales, so
+/// offering e.g. `en_US ISO-8859-1` would hand back a value the refreshed list
+/// can never show again.
+fn installable_locales(
+    supported: Vec<(String, String)>,
+    generated: &std::collections::HashSet<String>,
+) -> Vec<String> {
+    let mut locales: Vec<String> = supported
+        .into_iter()
+        .filter(|(_, charset)| charset.eq_ignore_ascii_case("UTF-8"))
+        .map(|(locale, _)| locale)
+        .filter(|l| !generated.contains(l))
+        .collect();
+    locales.sort();
+    locales.dedup();
+    locales
+}
+
 /// The locales glibc knows how to build but the system has not generated yet:
 /// what `localectl list-locales` would start offering once they are enabled.
 #[tauri::command]
@@ -534,13 +558,7 @@ pub async fn get_installable_locales() -> Result<Vec<String>, String> {
     let generated: std::collections::HashSet<String> =
         get_available_locales().await?.into_iter().collect();
 
-    let mut locales: Vec<String> = read_supported()?
-        .into_iter()
-        .map(|(locale, _)| locale)
-        .filter(|l| !generated.contains(l))
-        .collect();
-    locales.sort();
-    locales.dedup();
+    let locales = installable_locales(read_supported()?, &generated);
 
     log_debug(&format!("{} locales instalables", locales.len()));
     Ok(locales)
@@ -579,13 +597,20 @@ fn enable_locale(content: &str, locale: &str, charset: &str) -> String {
 /// Pipes the rewritten locale.gen through pkexec and runs `locale-gen`, both as
 /// root in one authentication prompt. The new file goes in on stdin, so the
 /// shell command stays a fixed string and nothing from the request is ever
-/// parsed as shell.
+/// parsed as shell. It lands in a temporary file and replaces locale.gen by an
+/// atomic rename, so a write cut short can never leave the file empty or partial.
 fn write_locale_gen_and_generate(content: &str) -> Result<(), String> {
     use std::io::Write;
     use std::process::{Command, Stdio};
 
     let mut child = Command::new("pkexec")
-        .args(["sh", "-c", "cat > /etc/locale.gen && locale-gen"])
+        .args([
+            "sh",
+            "-c",
+            "set -e; tmp=$(mktemp /etc/locale.gen.XXXXXX); \
+             trap 'rm -f \"$tmp\"' EXIT; cat > \"$tmp\"; chmod 644 \"$tmp\"; \
+             mv \"$tmp\" /etc/locale.gen; locale-gen",
+        ])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -628,9 +653,7 @@ pub async fn generate_locale(locale: String) -> Result<(), String> {
         .map(|(_, c)| c)
         .ok_or_else(|| format!("Locale desconocido: {}", locale))?;
 
-    let current = std::fs::read_to_string(LOCALE_GEN_PATH)
-        .map_err(|e| format!("No se pudo leer {}: {}", LOCALE_GEN_PATH, e))?;
-    let updated = enable_locale(&current, &locale, &charset);
+    let updated = enable_locale(&read_locale_gen()?, &locale, &charset);
 
     write_locale_gen_and_generate(&updated)?;
 
@@ -641,6 +664,23 @@ pub async fn generate_locale(locale: String) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn installable_deja_solo_utf8_no_generados() {
+        let supported = vec![
+            ("en_US.UTF-8".to_string(), "UTF-8".to_string()),
+            ("en_US".to_string(), "ISO-8859-1".to_string()), // no UTF-8: no se ofrece
+            ("es_AR.UTF-8".to_string(), "UTF-8".to_string()), // ya generado: no se ofrece
+            ("de_DE.UTF-8".to_string(), "UTF-8".to_string()),
+        ];
+        let generated: std::collections::HashSet<String> =
+            ["es_AR.UTF-8".to_string()].into_iter().collect();
+
+        assert_eq!(
+            installable_locales(supported, &generated),
+            vec!["de_DE.UTF-8", "en_US.UTF-8"]
+        );
+    }
 
     #[test]
     fn merging_keeps_options_this_page_knows_nothing_about() {

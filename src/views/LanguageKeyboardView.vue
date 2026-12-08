@@ -97,16 +97,14 @@ async function loadData() {
 	loading.value = true;
 	error.value = '';
 	try {
-		const [locales, installable, localeMap, layouts, switchOptions, wayfire] = await Promise.all([
+		const [locales, localeMap, layouts, switchOptions, wayfire] = await Promise.all([
 			getAvailableLocales(),
-			getInstallableLocales(),
 			getCurrentLocale(),
 			getAvailableKeyboardLayouts(),
 			getAvailableKeyboardSwitchOptions(),
 			getKeyboardLayoutsFromWayfire(),
 		]);
 		availableLocales.value = locales;
-		installableLocales.value = installable;
 		currentLocaleMap.value = localeMap;
 		availableLayouts.value = layouts;
 		availableSwitchOptions.value = switchOptions;
@@ -125,6 +123,18 @@ async function loadData() {
 		error.value = t('views.languageKeyboard.loadError').replace('{0}', String(e));
 	} finally {
 		loading.value = false;
+	}
+}
+
+/**
+ * The installable catalogue is a nice-to-have: if it can't be read, only the
+ * "add language" control goes empty — the existing settings must still load.
+ */
+async function loadInstallable() {
+	try {
+		installableLocales.value = await getInstallableLocales();
+	} catch {
+		installableLocales.value = [];
 	}
 }
 
@@ -177,15 +187,25 @@ async function addLanguage() {
 	success.value = '';
 	try {
 		await generateLocale(locale);
+	} catch (e) {
+		error.value = t('views.languageKeyboard.addLanguageError').replace('{0}', String(e));
+		adding.value = false;
+		return;
+	}
+
+	// Ya está generado: seleccionarlo y refrescar las listas no debe poder
+	// "deshacer" el éxito, así que el fallo del refresco no se reporta como
+	// error de agregado (el locale ya existe y la lista se pone al día al reabrir).
+	currentLocaleMap.value.LANG = locale;
+	localeToAdd.value = '';
+	success.value = t('views.languageKeyboard.languageAdded').replace('{0}', locale);
+	try {
 		[availableLocales.value, installableLocales.value] = await Promise.all([
 			getAvailableLocales(),
 			getInstallableLocales(),
 		]);
-		currentLocaleMap.value.LANG = locale;
-		localeToAdd.value = '';
-		success.value = t('views.languageKeyboard.languageAdded').replace('{0}', locale);
-	} catch (e) {
-		error.value = t('views.languageKeyboard.addLanguageError').replace('{0}', String(e));
+	} catch {
+		// El locale ya existe; la lista se pondrá al día al reabrir la vista.
 	} finally {
 		adding.value = false;
 	}
@@ -221,7 +241,10 @@ async function saveLayouts() {
 	}
 }
 
-onMounted(loadData);
+onMounted(() => {
+	loadData();
+	loadInstallable();
+});
 </script>
 
 <template>
