@@ -532,18 +532,20 @@ fn read_locale_gen() -> Result<String, String> {
         .map_err(|e| format!("No se pudo leer {}: {}", LOCALE_GEN_PATH, e))
 }
 
-/// The catalogue entries worth offering: not generated yet, and UTF-8 only.
-/// `localectl list-locales` (default systemd) omits non-UTF-8 locales, so
-/// offering e.g. `en_US ISO-8859-1` would hand back a value the refreshed list
-/// can never show again.
+/// The catalogue entries worth offering: not generated yet, and named with an
+/// explicit UTF-8 codeset. `localectl list-locales` (default systemd) lists only
+/// those (`en_US.UTF-8`); it drops non-UTF-8 locales and bare names such as
+/// `aa_ER`, which the catalogue carries as `aa_ER UTF-8` (codeset in a separate
+/// field) but the system then generates as `aa_ER.UTF-8`. Offering the bare name
+/// would hand back a value the refreshed list can never show.
 fn installable_locales(
     supported: Vec<(String, String)>,
     generated: &std::collections::HashSet<String>,
 ) -> Vec<String> {
     let mut locales: Vec<String> = supported
         .into_iter()
-        .filter(|(_, charset)| charset.eq_ignore_ascii_case("UTF-8"))
         .map(|(locale, _)| locale)
+        .filter(|l| l.to_ascii_uppercase().contains(".UTF-8"))
         .filter(|l| !generated.contains(l))
         .collect();
     locales.sort();
@@ -670,6 +672,7 @@ mod tests {
         let supported = vec![
             ("en_US.UTF-8".to_string(), "UTF-8".to_string()),
             ("en_US".to_string(), "ISO-8859-1".to_string()), // no UTF-8: no se ofrece
+            ("aa_ER".to_string(), "UTF-8".to_string()), // UTF-8 sin codeset en el nombre: no se ofrece
             ("es_AR.UTF-8".to_string(), "UTF-8".to_string()), // ya generado: no se ofrece
             ("de_DE.UTF-8".to_string(), "UTF-8".to_string()),
         ];
