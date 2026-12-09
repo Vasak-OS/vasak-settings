@@ -341,44 +341,79 @@ pub async fn connect_oauth_account(
     let redirect_uri = format!("http://127.0.0.1:{port}/callback");
 
     let connection = account_manager().await?;
-    let inicio = begin_auth(&connection, &provider_id, &capabilities, &redirect_uri).await?;
 
-    open::that(&inicio.auth_url).map_err(|e| {
-        format!(
-            "no se pudo abrir el navegador: {e}. La dirección era {}",
-            inicio.auth_url
-        )
-    })?;
+    // El consentimiento por capacidad parte la conexión en varios grants: una
+    // pantalla de autorización por capacidad, cada una con su `request_id`.
+    // `BeginAuth` abre la primera; mientras falte alguna, `CompleteAuth`
+    // devuelve la siguiente —el mismo JSON que `BeginAuth`— y recién al final
+    // el id de la cuenta. El puerto de retorno se abre una sola vez y se reusa
+    // en todas, porque el servicio arma cada URL con el mismo `redirect_uri`.
+    // Contra un servicio que no parte el flujo, `CompleteAuth` devuelve el id en
+    // la primera vuelta y el bucle corre una sola vez, igual que antes.
+    let mut inicio = begin_auth(&connection, &provider_id, &capabilities, &redirect_uri).await?;
 
-    // Si la espera termina mal, el flujo queda ocupando lugar en el servicio
-    // hasta que venza. Se cancela para que apretar el botón de nuevo funcione
-    // en el momento y no en cinco minutos.
-    let vuelta = wait_for_callback(listener).await;
-    let (code, state) = match vuelta {
-        Ok(par) => par,
-        Err(e) => {
+    loop {
+        if let Err(e) = open::that(&inicio.auth_url) {
             cancel_auth(&connection, &inicio.request_id).await;
-            return Err(e);
+            return Err(format!(
+                "no se pudo abrir el navegador: {e}. La dirección era {}",
+                inicio.auth_url
+            ));
         }
-    };
 
-    if state != inicio.state {
-        cancel_auth(&connection, &inicio.request_id).await;
-        return Err(
-            "la respuesta del navegador no corresponde a esta autorización; \
-             volvé a intentarlo"
-                .into(),
-        );
+        // Si la espera termina mal, el flujo queda ocupando lugar en el servicio
+        // hasta que venza. Se cancela para que apretar el botón de nuevo funcione
+        // en el momento y no en cinco minutos.
+        let (code, state) = match wait_for_callback(&listener).await {
+            Ok(par) => par,
+            Err(e) => {
+                cancel_auth(&connection, &inicio.request_id).await;
+                return Err(e);
+            }
+        };
+
+        if state != inicio.state {
+            cancel_auth(&connection, &inicio.request_id).await;
+            return Err(
+                "la respuesta del navegador no corresponde a esta autorización; \
+                 volvé a intentarlo"
+                    .into(),
+            );
+        }
+
+        let respuesta = complete_auth(
+            &connection,
+            &inicio.request_id,
+            &code,
+            &state,
+            &display_name,
+        )
+        .await?;
+
+        match siguiente_grant(&respuesta) {
+            // Falta consentir otra capacidad: a la siguiente pantalla, mismo
+            // puerto. El `state` que se compara arriba es el de este nuevo grant.
+            Some(siguiente) => inicio = siguiente,
+            // Era el id de la cuenta ya creada: terminamos.
+            None => {
+                log_debug(&format!("Cuenta OAuth2 conectada (id: {respuesta})"));
+                return Ok(respuesta);
+            }
+        }
     }
+}
 
-    complete_auth(
-        &connection,
-        &inicio.request_id,
-        &code,
-        &state,
-        &display_name,
-    )
-    .await
+/// Decide si lo que devolvió `CompleteAuth` es otra pantalla de consentimiento o
+/// el id de la cuenta ya creada.
+///
+/// Con consentimiento por capacidad el servicio devuelve, mientras falte algún
+/// grant, el mismo JSON que `BeginAuth` —`request_id`, `auth_url`, `state`— en
+/// lugar del id. El id de una cuenta es una cadena opaca que no es ese objeto,
+/// así que si parsea como [`AuthStart`] con URL es un grant más; si no, es el id.
+fn siguiente_grant(respuesta: &str) -> Option<AuthStart> {
+    serde_json::from_str::<AuthStart>(respuesta)
+        .ok()
+        .filter(|s| !s.auth_url.is_empty() && !s.request_id.is_empty())
 }
 
 async fn begin_auth(
@@ -427,13 +462,13 @@ async fn complete_auth(
         .await
         .map_err(|e| format!("No se pudo completar la autorización: {e}"))?;
 
-    let account_id: String = reply
+    // La cadena puede ser el id de la cuenta o, con consentimiento por
+    // capacidad, el JSON del grant siguiente. Quién es quién lo decide
+    // `siguiente_grant`; acá sólo se devuelve lo que vino.
+    reply
         .body()
-        .deserialize()
-        .map_err(|e| format!("Respuesta inválida del gestor de cuentas: {e}"))?;
-
-    log_debug(&format!("Cuenta OAuth2 conectada (id: {account_id})"));
-    Ok(account_id)
+        .deserialize::<String>()
+        .map_err(|e| format!("Respuesta inválida del gestor de cuentas: {e}"))
 }
 
 /// Descarta un flujo abandonado. Un fallo acá no se le cuenta a nadie: el
@@ -564,40 +599,72 @@ async fn poll_until_done(connection: &Connection, request_id: &str) -> Result<St
 /// «autorización desconocida» en vez de «se te fue el tiempo».
 const ESPERA_DEL_CALLBACK: std::time::Duration = std::time::Duration::from_secs(300);
 
+/// Respuesta a una conexión que no es la vuelta del proveedor.
+const SIN_CONTENIDO: &str = "HTTP/1.1 204 No Content\r\nConnection: close\r\n\r\n";
+
 /// Espera la vuelta del navegador y devuelve `(code, state)`.
-async fn wait_for_callback(listener: tokio::net::TcpListener) -> Result<(String, String), String> {
-    let (mut stream, _) = tokio::time::timeout(ESPERA_DEL_CALLBACK, listener.accept())
-        .await
-        .map_err(|_| "se agotó el tiempo esperando la respuesta del navegador".to_string())?
-        .map_err(|e| format!("falló la conexión de retorno: {e}"))?;
+///
+/// El puerto queda abierto entre grants —el consentimiento por capacidad abre
+/// varias pantallas sobre el mismo `redirect_uri`—, así que a `accept()` puede
+/// llegar cualquier conexión al puerto y no sólo la vuelta: típicamente el
+/// `GET /favicon.ico` que el navegador pide por la página de éxito del grant
+/// anterior. Sólo el redirect del proveedor viene a `/callback`; lo demás se
+/// contesta y se sigue esperando, para no abortar todo el flujo por una conexión
+/// que no era la vuelta. El timeout cubre la espera entera, no cada `accept()`.
+async fn wait_for_callback(listener: &tokio::net::TcpListener) -> Result<(String, String), String> {
+    tokio::time::timeout(ESPERA_DEL_CALLBACK, async {
+        loop {
+            let (mut stream, _) = listener
+                .accept()
+                .await
+                .map_err(|e| format!("falló la conexión de retorno: {e}"))?;
 
-    let mut buffer = vec![0u8; 8192];
-    let leidos = stream
-        .read(&mut buffer)
-        .await
-        .map_err(|e| format!("no se pudo leer la respuesta: {e}"))?;
-    let pedido = String::from_utf8_lossy(&buffer[..leidos]);
+            let mut buffer = vec![0u8; 8192];
+            let leidos = stream
+                .read(&mut buffer)
+                .await
+                .map_err(|e| format!("no se pudo leer la respuesta: {e}"))?;
+            let pedido = String::from_utf8_lossy(&buffer[..leidos]);
 
-    let resultado = parse_callback(&pedido);
+            if !es_callback(&pedido) {
+                let _ = stream.write_all(SIN_CONTENIDO.as_bytes()).await;
+                continue;
+            }
 
-    // Se le contesta al navegador en los dos casos: si no, la pestaña queda
-    // colgada y la persona no sabe si puede cerrarla.
-    let cuerpo = match &resultado {
-        Ok(_) => pagina(
-            "✓ Cuenta conectada",
-            "Ya podés cerrar esta pestaña y volver a Configuración.",
-        ),
-        Err(motivo) => pagina("No se pudo conectar la cuenta", motivo),
-    };
-    let respuesta = format!(
-        "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\n\
-         Content-Length: {}\r\nConnection: close\r\n\r\n{}",
-        cuerpo.len(),
-        cuerpo,
-    );
-    let _ = stream.write_all(respuesta.as_bytes()).await;
+            let resultado = parse_callback(&pedido);
 
-    resultado
+            // Se le contesta al navegador en los dos casos: si no, la pestaña queda
+            // colgada y la persona no sabe si puede cerrarla.
+            let cuerpo = match &resultado {
+                Ok(_) => pagina(
+                    "✓ Cuenta conectada",
+                    "Ya podés cerrar esta pestaña y volver a Configuración.",
+                ),
+                Err(motivo) => pagina("No se pudo conectar la cuenta", motivo),
+            };
+            let respuesta = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\n\
+                 Content-Length: {}\r\nConnection: close\r\n\r\n{}",
+                cuerpo.len(),
+                cuerpo,
+            );
+            let _ = stream.write_all(respuesta.as_bytes()).await;
+
+            return resultado;
+        }
+    })
+    .await
+    .map_err(|_| "se agotó el tiempo esperando la respuesta del navegador".to_string())?
+}
+
+/// Si el pedido HTTP es la vuelta del proveedor (ruta `/callback`) y no ruido
+/// del puerto (el favicon de la página anterior, sondas de otros procesos).
+fn es_callback(pedido: &str) -> bool {
+    pedido
+        .lines()
+        .next()
+        .and_then(|linea| linea.split_whitespace().nth(1))
+        .is_some_and(|ruta| ruta.split('?').next() == Some("/callback"))
 }
 
 /// Saca `code` y `state` de la primera línea del pedido HTTP.
@@ -851,6 +918,75 @@ mod tests {
             salida["unavailable_capabilities"],
             serde_json::json!(["email"])
         );
+    }
+
+    #[test]
+    fn un_id_de_cuenta_opaco_no_es_otro_grant() {
+        assert!(siguiente_grant("a1b2c3d4-0000-4000-8000-123456789abc").is_none());
+    }
+
+    #[test]
+    fn el_json_de_un_grant_siguiente_se_lee_completo() {
+        let json =
+            r#"{"request_id":"req2","auth_url":"https://idp.example/auth?x=1","state":"s2"}"#;
+        let grant = siguiente_grant(json).expect("es un grant más");
+        assert_eq!(grant.request_id, "req2");
+        assert_eq!(grant.auth_url, "https://idp.example/auth?x=1");
+        assert_eq!(grant.state, "s2");
+    }
+
+    #[test]
+    fn un_grant_sin_url_no_se_puede_abrir() {
+        let json = r#"{"request_id":"req2","auth_url":"","state":"s2"}"#;
+        assert!(siguiente_grant(json).is_none());
+    }
+
+    #[test]
+    fn lo_que_no_es_json_no_es_un_grant() {
+        assert!(siguiente_grant("{no es json").is_none());
+        assert!(siguiente_grant("").is_none());
+    }
+
+    #[test]
+    fn solo_la_ruta_callback_es_la_vuelta_del_proveedor() {
+        assert!(es_callback("GET /callback?code=x&state=y HTTP/1.1\r\n\r\n"));
+        assert!(es_callback("GET /callback HTTP/1.1\r\n\r\n"));
+        assert!(!es_callback("GET /favicon.ico HTTP/1.1\r\n\r\n"));
+        assert!(!es_callback("GET / HTTP/1.1\r\n\r\n"));
+        assert!(!es_callback("GET /callbackx?code=x HTTP/1.1\r\n\r\n"));
+        assert!(!es_callback("basura"));
+        assert!(!es_callback(""));
+    }
+
+    /// El favicon de la página de éxito del grant anterior llega al puerto antes
+    /// que la vuelta real; antes de tener el filtro abortaba todo el flujo.
+    #[tokio::test]
+    async fn el_ruido_antes_de_la_vuelta_no_aborta_la_espera() {
+        use tokio::net::{TcpListener, TcpStream};
+
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+
+        // Los dos connect() completan el handshake antes de llamar a
+        // wait_for_callback, así que quedan en la cola en este orden.
+        let mut ruido = TcpStream::connect(addr).await.unwrap();
+        ruido
+            .write_all(b"GET /favicon.ico HTTP/1.1\r\n\r\n")
+            .await
+            .unwrap();
+        let mut vuelta = TcpStream::connect(addr).await.unwrap();
+        vuelta
+            .write_all(b"GET /callback?code=abc&state=xyz HTTP/1.1\r\n\r\n")
+            .await
+            .unwrap();
+
+        let resultado = wait_for_callback(&listener).await;
+        assert_eq!(resultado, Ok(("abc".to_string(), "xyz".to_string())));
+
+        // Al ruido se le contestó 204 en vez de dejarlo colgado.
+        let mut respuesta = String::new();
+        ruido.read_to_string(&mut respuesta).await.unwrap();
+        assert!(respuesta.starts_with("HTTP/1.1 204"), "{respuesta}");
     }
 }
 
