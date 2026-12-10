@@ -1,375 +1,168 @@
-# Vasak settings
+# vasak-settings — Configuración del sistema de VasakOS
 
-Las configuraciones del sistema en un solo lugar, de una manera comoda y simple para todos los usuarios, diseñado para VasakOS
+Ventana única de ajustes (single-instance) que agrupa todas las secciones del
+sistema: red, pantalla, audio, energía, apariencia, cuentas, privacidad,
+actualizaciones, asistente, accesos directos, tiempo de pantalla, Wayfire y
+más. Tauri 2 (Rust + Vue 3), una ventana, navegación por categorías.
 
----
+## Qué configura hoy, según el código
 
-## Tecnología
-
-[![Rust](https://img.shields.io/badge/Rust-1.82%2B-orange?style=flat&logo=rust)](https://www.rust-lang.org/) [![Tauri](https://img.shields.io/badge/Tauri-2.0-24283b?style=flat&logo=tauri)](https://tauri.app/) [![Vue](https://img.shields.io/badge/Vue-3.5-42b883?style=flat&logo=vue.js)](https://vuejs.org/) [![TypeScript](https://img.shields.io/badge/TypeScript-5.6-3178c6?style=flat&logo=typescript)](https://www.typescriptlang.org/)
-
-## Estado
-
-[![CI](https://github.com/Vasak-OS/vasak-settings/actions/workflows/ci.yml/badge.svg)](https://github.com/Vasak-OS/vasak-settings/actions/workflows/ci.yml)
-[![Versión](https://img.shields.io/github/v/release/Vasak-OS/vasak-settings?style=flat&label=Versi%C3%B3n)](https://github.com/Vasak-OS/vasak-settings/releases)
-[![Licencia](https://img.shields.io/github/license/Vasak-OS/vasak-settings?style=flat)](LICENSE)
-[![Cobertura](https://sonarcloud.io/api/project_badges/measure?project=Vasak-OS_vasak-settings&metric=coverage&style=flat)](https://sonarcloud.io/summary/new_code?id=Vasak-OS_vasak-settings)
-[![Quality Gate](https://sonarcloud.io/api/project_badges/measure?project=Vasak-OS_vasak-settings&metric=alert_status&style=flat)](https://sonarcloud.io/summary/new_code?id=Vasak-OS_vasak-settings)
-[![Tamaño repo](https://img.shields.io/github/repo-size/Vasak-OS/vasak-settings?style=flat)](https://github.com/Vasak-OS/vasak-settings)
-
----
-
-## Descripción
-
-Las configuraciones del sistema en un solo lugar, de una manera comoda y simple para todos los usuarios, diseñado para VasakOS
-
-**Para el usuario:** Las configuraciones del sistema en un solo lugar, de una manera comoda y simple para todos los usuarios, diseñado para VasakOS
-
-**Integración VasakOS:** Integra con el ecosistema VasakOS vía D-Bus y configuración compartida.
-
----
-
-## Arquitectura (diagramas)
-
-> Copia y pega la plantilla que necesites, descomenta y adapta.
-
-### Flujo de datos
-
-```mermaid
-graph TD
-    A[Entrada: Teclado / Ratón / D-Bus / Sistema] --> B[Procesamiento: Core Rust + Tauri Commands]
-    B --> C[Salida: UI actualizada / Acciones del sistema]
-    style A fill:#e1f5fe
-    style C fill:#e8f5e9
-```
-
-### Componentes internos
-
-```mermaid
-flowchart LR
-    subgraph App[Vasak settings]
-        UI[Frontend Vue 3 + vue-libvasak]
-        Core[Core Rust: panel, overview, notifications, media]
-        IPC[Tauri Commands / Eventos]
-    end
-    UI --> IPC
-    IPC --> Core
-    Core --> DBus[(D-Bus / zbus)]
-    Core --> System[Systemd --user / D-Bus / Wayfire IPC / PipeWire]
-    style UI fill:#f3e5f5
-    style Core fill:#e3f2fd
-    style DBus fill:#fff3e0
-    style System fill:#fce4ec
-```
-
-### Integración en el sistema VasakOS
-
-```mermaid
-C4Context
-    title Vasak settings en VasakOS
-    Person(usuario, "Usuario", "Persona que usa el sistema")
-    System_Boundary(c1, "VasakOS") {
-        System(app, "Vasak settings", "Las configuraciones del sistema en un solo lugar, de una manera comoda y simple ")
-        System_Ext(settings, "vasak-settings", "Configuración central")
-        System_Ext(keyring, "vasak-keyring", "Secrets y claves")
-        System_Ext(accounts, "vasak-accounts", "Cuentas e identidad")
-        System_Ext(permissions, "vasak-permissions", "Permisos y portales")
-    }
-    System_Ext(systemd, "systemd --user", "Activación por socket D-Bus")
-    System_Ext(dbus, "D-Bus sesión", "Bus de mensajes")
-    System_Ext(wayland, "Wayland / Wayfire", "Compositor + plugins")
-    System_Ext(pipewire, "PipeWire", "Control de medios MPRIS")
-    Rel(usuario, app, "Usa")
-    Rel(app, settings, "Lee/escribe config")
-    Rel(app, keyring, "Guarda/lee secrets")
-    Rel(app, accounts, "Identidad de cuenta")
-    Rel(app, permissions, "Solicita permisos")
-    Rel(app, systemd, "Socket-activated via D-Bus")
-    Rel(app, dbus, "Expone interfaces D-Bus")
-    Rel(app, wayland, "Wayfire IPC: workspaces, ventanas")
-    Rel(app, pipewire, "MPRIS: metadatos y controles")
-```
-
----
+| Categoría | Vistas (archivos en `src/views/`) | Qué toca |
+|---|---|---|
+| **Red** | `NetworkWifiView`, `NetworkVpnView`, `NetworkBluetoothView` | Wi-Fi (escaneo, conectar, olvidar, hotspot), VPN (importar/borrar), Bluetooth (emparejar, audio, envío de archivos) |
+| **Pantalla** | `MonitorsView`, `DisplayBrightnessView`, `WallpaperView` | Disposición/resolución/escala/rotación, brillo (interno + DDC/CI externo), fondos (imagen, color, carrusel, video con ffmpeg) |
+| **Audio** | `MultimediaAudioView`, `MultimediaAudioInputView` | Salidas/entradas PipeWire, volumen, mute, default, ecualizador (si `vasak-wireplumber-modules`), micrófono |
+| **Energía** | `PowerView`, `BatteryView` (en `battery.rs`) | Perfil (`power-profiles-daemon`), batería (UPower), suspensión, brillo adaptativo, `wlsunset` (noche) |
+| **Apariencia** | `AppearanceThemeView`, `AppearancePanelView`, `AppearanceWindowsView`, `AppearanceDesktopView`, `AppearanceFontsView`, `IconPacksView`, `CursorsView` | Tema (claro/oscuro/sistema), acento, radio, panel, decoración de ventanas, fuentes, paquetes de iconos, cursores |
+| **Cuentas en línea** | `OnlineAccountsView` | Google (Graph/People/Drive), Microsoft (Graph/EWS), IMAP/SMTP, CalDAV/CardDAV — OAuth + descubrimiento autoconfig |
+| **Asistente (Lince)** | `AssistantView` | Chat local, modelos, memoria de grafos, permisos (desde `vasak-assistant`) |
+| **Actualizaciones** | `ActualizacionesView` | Consulta `vasak-update --json`, muestra paquetes, configura aviso (timer systemd) |
+| **Privacidad / Seguridad** | `PrivacySecurityView`, `PermissionsView`, `LockScreenView`, `LoginScreenView` | Portal de permisos (`vasak-permissions`), bloqueo de sesión, pantalla de acceso, datos de uso |
+| **Accesibilidad / Entrada** | `LanguageKeyboardView`, `ShortcutsView`, `GameModeView`, `FastfetchView`, `CursorsView` | Idioma/teclado, atajos globales, modo juego, editor Fastfetch, tema de cursores |
+| **Tiempo de pantalla** | `ScreenTimeView` | Uso por app/día/hora/categoría (desde `vasak-health-service`) |
+| **Usuarios** | `UsersView` | Gestión de usuarios locales (systemd-homed / `useradd`) |
+| **Wayfire** | `WayfireAppearanceView`, `WayfireWindowsView`, `WayfireWorkspacesView`, `WayfireInputView`, `WayfirePluginsView`, `WayfireEffectsView`, `WayfireAutostartView`, `WayfireConfigView`, `WayfireIniView` | Configuración completa del compositor (INI + plugins) |
+| **Dispositivos** | `PhoneDevicesView` (KDE Connect / `vasak-connect`), `DefaultAppsView`, `IconPacksView` | Teléfono emparejado, apps por defecto XDG, iconos |
 
 ## Instalación
 
-### Arch Linux (repo oficial)
-
 ```bash
-pacman -S vasak-vasak-settings
+# Arch Linux (repo propio)
+git clone https://github.com/Vasak-OS/PKGBUILDS.git
+cd PKGBUILDS/vasak-settings-git
+makepkg -si
 ```
 
-### Debian / Ubuntu (.deb)
+`depends` reales (auditados con `readelf -d` + runtime): `cairo`, `desktop-file-utils`, `gdk-pixbuf2`, `glib2`, `gtk3`, `hicolor-icon-theme`, `libsoup3`, `webkit2gtk-4.1`, `dbus`, `ddcutil`, `glibc`, `libgcc`, `upower`, `ffmpeg`, `xdg-utils`, `wlr-randr`, `fastfetch`.
 
-```bash
-wget https://github.com/Vasak-OS/vasak-settings/releases/download/v{{VERSION}}/vasak-vasak-settings_{{VERSION}}_amd64.deb
-sudo apt install ./vasak-vasak-settings_{{VERSION}}_amd64.deb
-```
-
-### Desde fuente
-
-```bash
-git clone https://github.com/Vasak-OS/vasak-settings.git
-cd vasak-settings
-
-# Desarrollo (recarga en caliente frontend + backend)
-bun run dev
-
-# Build producción
-bun run build
-```
-
-### Flatpak / AppImage
-
-> *Placeholder: añadir cuando exista paquete Flatpak o AppImage oficial.*
-
----
-
-## Uso rápido
-
-```bash
-# Se lanza automáticamente al iniciar la sesión Wayfire (systemd --user)
-# Para lanzar manualmente:
-vasak-settings
-```
-
-### Atajos / flags principales
-
-| Acción | Comando / Tecla |\n|--------|-----------------|\n| Acción principal | `vasak-settings` |\n| Configuración | `vasak-settings --config` |\n| Ayuda | `vasak-settings --help` |
-
-> **Captura:** `assets/demo.gif` *(placeholder — sustituir por GIF real)*
-
----
-
-## Configuración
-
-### Archivo de configuración
-
-```
-~/.config/vasak/vasak-settings.toml
-```
-
-Ejemplo mínimo:
-
-```toml
-[panel]
-position = "top"
-height = 36
-autohide = false
-
-[overview]
-blur_background = true
-show_recent = true
-max_recent = 8
-
-[notifications]
-position = "right"
-width = 360
-max_visible = 10
-
-[media]
-show_artwork = true
-preferred_players = ["spotify", "firefox", "mpv"]
-```
-
-### Variables de entorno
-
-| Variable | Descripción | Por defecto |
-|----------|-------------|-------------|
-| `VASAK_DEBUG` | Activa logs de depuración en consola | `false` |
-| `VASAK_PROFILE` | Perfil de rendimiento: balanced, performance, power-save | `balanced` |
-
-### Integración con `tauri-plugin-config-manager`
-
-- Esquemas de color: respeta `--ui-primary`, `--ui-surface`, `--ui-focus`, `--ui-on-surface`, `--ui-border`\n- Tema de iconos: usa el tema del sistema (`vasakos-icon-theme`) vía `vicon` lookup\n- Radio de bordes: variable CSS `--ui-radius` del esquema activo (por defecto 12px)\n- Fuentes: `--ui-font-family`, `--ui-font-size-base` desde el esquema
-
----
+`optdepends`: `vasak-update` (aviso de actualizaciones), `ddcutil` (brillo externo), `wlsunset` (noche), `power-profiles-daemon` (perfiles de energía), `vasak-assistant` (pantalla Asistente — no viene de fábrica).
 
 ## Desarrollo
 
 ### Requisitos
 
-- **Rust:** `rustup` toolchain estable (`rust-toolchain.toml` fija la versión)
-- **Node / bun:** `bun` ≥ 1.1 (nunca npm/yarn/pnpm para apps Tauri)
-- **Sistema:** `pkg-config`, `libgtk-3-dev`, `libwebkit2gtk-4.1-dev`, `libssl-dev`
-- *`libgtk-layer-shell-dev`, `wayland-protocols`, `wayfire-dev` para Wayland*
+- **Rust** stable + `cargo`
+- **Bun** ≥ 1.1
+- Sistema: `libwebkit2gtk-4.1-dev`, `lld`, `build-essential`
 
-### Dependencias de desarrollo
+### Comandos
 
-#### Sistema (paquetes Arch / Debian / Fedora)
+| Comando | Qué hace |
+|---|---|
+| `bun install --frozen-lockfile` | Instala dependencias JS exactas del lockfile |
+| `bun run dev` | Vite dev server |
+| `bun run build` | `vue-tsc --noEmit` + Vite build |
+| `bun run preview` | Sirve el build de Vite |
+| `bun run tauri dev` | App Tauri contra Vite dev |
+| `bun run tauri build` | Empaqueta (`.deb` según `tauri.conf.json`) |
+| `bun test` | Pruebas frontend (bun:test) |
+| `bun run lint` / `lint:fix` / `format` | Biome |
+| `bun run secciones` | Genera `packaging/secciones.json` (catálogo para `vasak-prism`) |
 
-`base-devel`, `pkgconf`, `libssl-dev`, `libwebkit2gtk-4.1-dev`, `libgtk-3-dev`, `libayatana-appindicator3-dev`, `librsvg2-dev`, `gstreamer1.0-plugins-base`, `gstreamer1.0-plugins-good`, `libpipewire-0.3-dev`, `libwireplumber-0.5-dev`, `libdbus-1-dev`, `libudev-dev`, `libxkbcommon-dev`, `libwayland-dev`, `meson`, `ninja`, `clang`, `lld`
-
-#### Rust
-
-`rustup` → `stable` + `rustfmt` + `clippy`
-
-#### Node
-
-**Solo `bun`** (nunca npm/yarn/pnpm para apps Tauri). `bun --version` ≥ 1.1
-
-#### Herramientas CLI
-
-`just` (command runner), `cargo-binstall` (opcional), `cargo-llvm-cov` (para cobertura)
-
-### Correr en desarrollo
+Backend Rust:
 
 ```bash
-# Frontend (Vite dev server + Tauri dev)
-bun run tauri dev
-
-# Solo frontend (Vite)
-bun run dev
-
-# Solo backend (cargo watch)
-cargo watch -x "run --bin vasak-settings`
+cargo build --manifest-path src-tauri/Cargo.toml
+cargo test --manifest-path src-tauri/Cargo.toml --locked
 ```
 
-### Compilar / Build de release
-
-```bash
-# Build completo (frontend + backend + bundle)
-bun run tauri build
-
-# Solo frontend (para testear bundle después)
-bun run build
-
-# Solo backend Rust (binario optimizado)
-cargo build --release --locked
-
-# Paquetes nativos
-# Arch: makepkg -sf en PKGBUILDS/vasak-settings/
-# Debian: cargo deb --no-build --target-dir src-tauri/target/release/debian
-```
-
-### Targets principales
-
-```bash
-# Desarrollo
-bun run dev
-
-# Build producción
-bun run build
-
-# Solo frontend
-bun run build:frontend
-
-# Solo backend Rust
-cargo build --release --locked
-
-# Lint + tipos (pre-commit / CI)
-bunx --bun biome check .\nbunx vue-tsc --noEmit\ncargo fmt --check
-```
-
-### Pruebas
-
-```bash
-# Suite completa JS (Vitest via bun:test)
-bun test
-
-# Suite completa Rust (crates en pruebas_rust del CI)
-cargo test -p vasak-settings-core -p vasak-settings-ui --locked
-
-# Integración (requiere Wayfire corriendo)
-cargo test -p vasak-settings-integration --locked -- --ignored
-```
-
-### Convención de commits
-
-[Conventional Commits](https://www.conventionalcommits.org/es/v1.0.0/):
+### Estructura real
 
 ```
-<tipo>(<ámbito>): <descripción corta>
-
-[cuerpo opcional]
-
-[pie opcional: Closes #N]
+vasak-settings/
+├── src/                         # Frontend Vue 3
+│   ├── App.vue                  # Raíz: single-instance, carga config/tema/i18n
+│   ├── main.ts                  # Plugins, CSP, router, single-instance guard
+│   ├── assets/main.css          # Tailwind + tokens + variables de tema
+│   ├── layouts/WindowAppLayout.vue
+│   ├── routes/                  # Hash router por sección
+│   ├── views/                   # 35+ vistas (tabla arriba)
+│   ├── components/              # Controles reutilizables (sliders, toggles, selectores...)
+│   ├── composables/             # useSettings, useNetwork, useAudio, useDisplay, usePower...
+│   ├── services/                # AudioService, DisplayService, NetworkService, PowerService...
+│   ├── config/                  # Esquemas de config-manager (claves, validadores, defaults)
+│   ├── types/                   # Tipos TypeScript del backend
+│   └── utils/                   # Helpers (formato, conversión, validación)
+├── src-tauri/                   # Backend (crate `vasak-settings`, lib `vasak_settings_lib`)
+│   ├── src/
+│   │   ├── lib.rs               # Arranque, single-instance, registro de 30+ comandos Tauri
+│   │   ├── main.rs              # Entrada binaria
+│   │   ├── commands/            # 30 módulos de comandos (audio, monitors, wallpaper_*, network_*, power, accounts, assistant, game_mode, screen_time, permissions, wayfire_*, etc.)
+│   │   ├── audio.rs             # PipeWire/Pulse: sinks/sources, volumen, default, ecualizador
+│   │   ├── wallpaper_cli.rs     # Preparación de video (ffmpeg → resolución/fps/sin audio)
+│   │   ├── logger.rs            # Logging estructurado
+│   │   └── structs.rs           # Tipos compartidos
+│   ├── locales/en.yml, es.yml   # Traducciones
+│   ├── capabilities/            # Capacidades Tauri
+│   └── tauri.conf.json          # productName, identifier, versión, bundle .deb
+├── packaging/
+│   └── secciones.json           # Catálogo de secciones para vasak-prism (generado por `bun run secciones`)
+├── tests/                       # Pruebas frontend (bun test)
+└── .github/workflows/ci.yml     # CI compartido (app.yml)
 ```
 
-Tipos habituales: `feat`, `fix`, `bugfix`, `docs`, `ci`, `chore`, `security`, `refactor`, `perf`, `test`.
+## Interfaces y comandos
 
-### Cómo abrir PR
+No expone D-Bus propio. La configuración se hace vía **comandos Tauri** (30+ módulos en `src-tauri/src/commands/`) que el frontend llama a través de `invoke`. Ejemplos:
 
-1. Rama desde `origin/main`:
-   ```bash
-   git worktree add -b feat/{{TEMA}} ~/wt/vasak-settings-{{TEMA}} origin/main
-   ```
-2. Prefijos de rama: `fix/`, `feat/`, `bugfix/`, `docs/`, `ci/`, `chore/`, `security/`
-3. Escribe el fix → **`qa` escribe las pruebas** (fallan sin el fix) → suite verde → abre PR
-4. Al abrir PR, **cuatro cosas obligatorias**:
-   - Asignado a `JoaquinDecima`
-   - Etiqueta `enhancement` o `bug` (+ `ci` / `dependencies` si aplica)
-   - Añadido al proyecto «VasakOS Roadmap»
-   - Status **In Progress**
+- `audio::get_sinks`, `audio::set_default_sink`, `audio::set_volume`, `audio::get_equalizer`, `audio::set_equalizer`
+- `monitors::get_outputs`, `monitors::set_mode`, `monitors::set_scale`, `monitors::set_brightness` (interno + `ddcutil` CLI)
+- `wallpaper_assets::list`, `wallpaper_video::prepare`, `wallpaper_colors::get_accent_from_wallpaper`
+- `network_wifi::scan`, `network_wifi::connect`, `network_bluetooth::pair`, `network_vpn::import`
+- `power::get_profile`, `power::set_profile`, `power::get_battery`
+- `online_accounts::add_google`, `online_accounts::add_microsoft`, `online_accounts::add_imap`, `online_accounts::discover_autoconfig`
+- `assistant::chat`, `assistant::get_models`, `assistant::get_memory`
+- `screen_time::get_usage`, `screen_time::get_categories`
+- `wayfire_ini::read`, `wayfire_ini::write`, `wayfire_plugins::list`, `wayfire_plugins::set_enabled`
+- `actualizaciones::check`, `actualizaciones::get_config`, `actualizaciones::set_config`
+- `permissions::get_permissions`, `permissions::set_permission`
+- `fastfetch::preview`, `fastfetch::save`
+- `game_mode::get_status`, `game_mode::toggle`
 
----
+## Configuración
 
-## Arquitectura (texto)
+No hay archivo TOML propio. La configuración vive en:
 
-### Crates / módulos principales
-
-| Crate / Módulo | Responsabilidad |\n|----------------|-----------------|\n| `vasak-settings-core` | Lógica compartida: estado, D-Bus, IPC |\n| `vasak-settings-ui` | Frontend Vue 3 + componentes vue-libvasak |\n| `vasak-settings-tauri` | Puente Tauri: commands, eventos, WebView |
-
-### Interfaces D-Bus / zbus expuestas
-
-| Interfaz | Métodos / Señales / Propiedades | Descripción |\n|----------|----------------------------------|-------------|\n| `org.vasak.Vasak-settings` | `GetState()`, `StateChanged(dict)`, `SetConfig(dict)` | Estado y control principal |\n| `org.vasak.Vasak-settings.Panel` | `SetPosition(string)`, `SetAutohide(bool)`, `Height(u32)` | Configuración panel en runtime |
-
-### Puntos de extensión
-
-- **Plugins:** Sistema de plugins modular
-- **Hooks:** Hooks de ciclo de vida
-- **API pública Rust:** API pública del crate principal
-
-### Features / Cargo features
-
-| Feature | Descripción | Default |\n|---------|-------------|---------|\n| `system-tray` | Bandeja del sistema + menú contextual | ✓ |\n| `notifications` | Integración libnotify / freedesktop | ✓ |\n| `updater` | Auto-actualización (tauri-plugin-updater) | |\n| `devtools` | DevTools en release (solo debug) | |\n| `experimental-wayland` | Protocolo Wayland inestable | |
-
-Y para apps Tauri+Vue: features del `tauri.conf.json` → `bundle` / `plugins` / `allowlist` (capabilities).
-
----
+- **`tauri-plugin-config-manager`** → esquemas en `src/config/` (claves, validadores, defaults). El frontend reacciona a cambios en runtime.
+- **`tauri-plugin-store`** → estado persistente de UI (sección abierta, expandidos, etc.).
+- **Idioma**: `src-tauri/locales/{en,es}.yml`, idioma inicial desde `LC_ALL`/`LC_MESSAGES`/`LANG` (fallback español).
+- **Catálogo de secciones**: `packaging/secciones.json` (generado por `bun run secciones`), instalado en `/usr/share/vasak-settings/secciones.json` para que `vasak-prism` lo lea.
 
 ## Pruebas y calidad
 
-- **Cobertura objetivo:** ≥ 80 % del código nuevo (SonarCloud Quality Gate)
-- **Informes:** GitHub Actions → pestaña *SonarCloud Code Analysis* → enlace a SonarCloud
-- **Añadir pruebas:** ver `AGENTS.md` sección 9 (mapa de repos y comandos de prueba)
-- **Regla:** toda corrección lleva prueba escrita por `qa` que falla sin el fix
+```bash
+# Frontend (como en CI)
+bun test
 
----
+# Lint
+bunx --bun biome check .
+
+# Tipos
+bunx vue-tsc --noEmit
+
+# Backend Rust (lo que corre CI)
+cargo test -p vasak-settings --locked
+```
+
+CI (`.github/workflows/ci.yml` → workflow compartido `app.yml`):
+- `bibliotecas_cortan: true` y `candado_corta: true` (falla si `bun.lock` o `Cargo.lock` quedaron atrás).
+- `pruebas_rust: -p vasak-settings` (corre la suite Rust del crate y mide cobertura).
+- `paquetes_rust`: `libwebkit2gtk-4.1-dev`, `lld`, `build-essential`.
+
+## Empaquetado
+
+- **Arch**: `PKGBUILDS/vasak-settings-git/PKGBUILD` → paquete `vasak-settings` (versión 0.72.0).
+- **Debian**: `.deb` desde `tauri build` (config en `src-tauri/tauri.conf.json`).
+- **Recursos instalados**: locales (`/usr/share/vasak-settings/locales/`), `secciones.json` (`/usr/share/vasak-settings/secciones.json`).
 
 ## Contribuir
 
-- **Guía:** [`.github/CONTRIBUTING.md`](https://github.com/Vasak-OS/.github/blob/main/CONTRIBUTING.md)
-- **Plantillas de issue:** [`.github/ISSUE_TEMPLATE/`](https://github.com/Vasak-OS/.github/tree/main/ISSUE_TEMPLATE)
-- **Código de conducta:** [`CODE_OF_CONDUCT.md`](https://github.com/Vasak-OS/.github/blob/main/CODE_OF_CONDUCT.md)
-
----
-
-## Contribuidores
-
-> **Actualizado automáticamente en CI** — muestra los avatares de quienes han aportado código a este repo.
-
-<div align="center">
-  <a href="https://github.com/JoaquinDecima" target="_blank"><img src="https://avatars.githubusercontent.com/u/11674229?v=4&s=40" width="40" height="40" alt="JoaquinDecima" style="border-radius: 50%; margin: 2px;" title="JoaquinDecima (547 contribuciones)"></a>
-</div>
-
-[Ver todos los contribuidores](https://github.com/Vasak-OS/vasak-settings/graphs/contributors)
-
----
-
-## Donadores / Sponsors
-
-[![Sponsors](https://img.shields.io/github/sponsors/Vasak-OS?style=flat&label=Sponsors)](https://github.com/sponsors/Vasak-OS)
-
-> **Backers:** *Actualizado automáticamente en CI desde GitHub Sponsors / OpenCollective / Polar.*
-
-[💖 Donar al proyecto](https://github.com/sponsors/Vasak-OS)
-
----
+- [Guía de contribución](https://github.com/Vasak-OS/.github/blob/main/CONTRIBUTING.md)
+- [Plantillas de issues](https://github.com/Vasak-OS/.github/tree/main/.github/ISSUE_TEMPLATE)
+- [Seguridad](https://github.com/Vasak-OS/.github/blob/main/SECURITY.md)
+- [Avisos](https://github.com/Vasak-OS/.github/blob/main/AVISOS.md)
+- Reglas del taller: [AGENTS.md](https://github.com/Vasak-OS/workspace/blob/main/AGENTS.md)
 
 ## Licencia
 
 `GPL-3.0` — Copyright © 2026 **Vasak-OS Contributors**
-
-[Ver licencia completa](LICENSE)
