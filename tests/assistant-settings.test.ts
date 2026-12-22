@@ -48,6 +48,10 @@ interface Fake {
 	deps: AssistantDeps;
 	/** Todo lo llamado, en orden, con sus argumentos. */
 	log: string[];
+	/** El `authMethod` de cada `setProvider`, en orden. */
+	authMethods: string[];
+	/** Las consultas de sesión (`hasSession`), aparte de `log` para no tocar sus igualdades. */
+	sessionCalls: string[];
 	file: () => Record<string, unknown>;
 }
 
@@ -66,8 +70,11 @@ function fake(
 		url: typeof section.url === 'string' ? section.url : 'http://127.0.0.1:11434',
 		model: typeof section.model === 'string' ? section.model : '',
 		allowRemote: section.allow_remote === true,
+		authMethod: 'api_key',
 	};
 	const log: string[] = [];
+	const authMethods: string[] = [];
+	const sessionCalls: string[] = [];
 	const deps: AssistantDeps = {
 		read: async () => {
 			log.push('read');
@@ -108,9 +115,17 @@ function fake(
 		setKey: async (url) => {
 			log.push(`setKey:${url}`);
 		},
-		setProvider: async (backend, url, model, allowRemote) => {
+		setProvider: async (backend, url, model, allowRemote, authMethod) => {
 			log.push(`setProvider:${backend}|${url}|${model}|${allowRemote}`);
-			provider = { backend, url, model, allowRemote };
+			authMethods.push(authMethod);
+			provider = { backend, url, model, allowRemote, authMethod };
+		},
+		hasSession: async () => {
+			sessionCalls.push('hasSession');
+			return false;
+		},
+		providerLogin: async () => {
+			log.push('providerLogin');
 		},
 		// Por omisión es un demonio al día; el viejo se prueba con `getProvider: null`.
 		getProvider: async () => {
@@ -135,7 +150,7 @@ function fake(
 		},
 		...overrides,
 	};
-	return { deps, log, file: () => file };
+	return { deps, log, authMethods, sessionCalls, file: () => file };
 }
 
 const DBUS = ['status', 'capabilities', 'models', 'memoryStatus'];
@@ -405,6 +420,7 @@ const stored = (over: Partial<AssistantProvider> = {}): AssistantProvider => ({
 	url: 'https://generativelanguage.googleapis.com/v1beta/openai/',
 	model: 'gemini-2.5-flash',
 	allowRemote: true,
+	authMethod: 'api_key',
 	...over,
 });
 
@@ -457,7 +473,7 @@ describe('useAssistantSettings: selectPreset', () => {
 		const s = useAssistantSettings(MESSAGES, f.deps);
 		await s.refresh();
 		f.log.length = 0;
-		await s.selectPreset(preset('anthropic'), 'clave');
+		await s.selectPreset({ ...preset('groq'), enabled: false }, 'clave');
 		expect(f.log).toEqual([]);
 	});
 
@@ -1469,5 +1485,340 @@ describe('useAssistantSettings: sitios web de Lince', () => {
 		expect(hosts(f)).toEqual(['b.org']);
 		expect(s.error.value).toContain('boom');
 		expect(s.config.value.webAllowedHosts).toEqual(['b.org']);
+	});
+});
+
+describe('useAssistantSettings: método de autenticación al guardar', () => {
+	test('un proveedor con clave (OpenAI, Gemini) se guarda con api_key', async () => {
+		const f = fake({}, ACTIVE);
+		const s = useAssistantSettings(MESSAGES, f.deps);
+		await s.refresh();
+		await s.selectPreset(preset('groq'), 'gsk-clave');
+		expect(f.authMethods).toEqual(['api_key']);
+	});
+
+	test('Ollama también se guarda con api_key', async () => {
+		const f = fake({}, ACTIVE);
+		const s = useAssistantSettings(MESSAGES, f.deps);
+		await s.refresh();
+		await s.selectPreset(preset('ollama'));
+		expect(f.authMethods).toEqual(['api_key']);
+	});
+
+	test('saveModel con Anthropic guarda oauth y con OpenAI api_key', async () => {
+		const f = fake({}, ACTIVE);
+		const s = useAssistantSettings(MESSAGES, f.deps);
+		await s.refresh();
+		s.draft.value = {
+			backend: 'anthropic',
+			url: 'https://api.anthropic.com/v1',
+			model: 'claude-x',
+			remote: true,
+		};
+		await s.saveModel();
+		s.draft.value = {
+			backend: 'openai',
+			url: 'https://api.ejemplo.com/v1',
+			model: 'gpt-x',
+			remote: true,
+		};
+		await s.saveModel();
+		expect(f.authMethods).toEqual(['oauth', 'api_key']);
+	});
+
+	test('selectModel conserva el método del backend guardado', async () => {
+		const f = fake(
+			{
+				assistant: {
+					backend: 'anthropic',
+					url: 'https://api.anthropic.com/v1',
+					model: 'claude-viejo',
+					allow_remote: true,
+				},
+			},
+			ACTIVE,
+			{ models: async () => ['claude-viejo', 'claude-nuevo'] }
+		);
+		const s = useAssistantSettings(MESSAGES, f.deps);
+		await s.refresh();
+		s.modelChoice.value = 'claude-nuevo';
+		await s.selectModel();
+		expect(f.authMethods).toEqual(['oauth']);
+	});
+});
+
+describe('useAssistantSettings: login web de Claude', () => {
+	test('el preset de Anthropic no pide ni guarda clave, guarda el proveedor con oauth y después abre el login', async () => {
+		const f = fake({}, ACTIVE);
+		const s = useAssistantSettings(MESSAGES, f.deps);
+		await s.refresh();
+		f.log.length = 0;
+		await s.selectPreset(preset('anthropic'));
+		const saved = f.log.findIndex((c) => c.startsWith('setProvider:anthropic|'));
+		const login = f.log.indexOf('providerLogin');
+		expect(saved).toBeGreaterThanOrEqual(0);
+		// Ni la consulta ni el guardado de la clave: nada de `hasKey`/`setKey` antes de guardar.
+		expect(f.log.slice(0, saved).some((c) => /^(hasKey|setKey)/.test(c))).toBe(false);
+		expect(f.log.some((c) => c.startsWith('setKey'))).toBe(false);
+		expect(login).toBeGreaterThan(saved);
+		expect(f.authMethods).toEqual(['oauth']);
+		expect(s.error.value).toBe('');
+		expect(s.confirmingRestart.value).toBe(true);
+		expect(s.loggingIn.value).toBe(false);
+	});
+
+	test('una clave pasada de más con un preset de login web no cambia el método ni impide el login', async () => {
+		const f = fake({}, ACTIVE);
+		const s = useAssistantSettings(MESSAGES, f.deps);
+		await s.refresh();
+		f.log.length = 0;
+		await s.selectPreset(preset('anthropic'), 'sk-no-va');
+		expect(f.authMethods).toEqual(['oauth']);
+		expect(f.log).toContain('providerLogin');
+	});
+
+	test('tras el login bien hecho vuelve a preguntar por la sesión', async () => {
+		let hay = false;
+		const f = fake({}, ACTIVE, {
+			hasSession: async () => hay,
+			providerLogin: async () => {
+				hay = true;
+			},
+		});
+		const s = useAssistantSettings(MESSAGES, f.deps);
+		await s.refresh();
+		expect(s.hasSession.value).toBe(false);
+		await s.selectPreset(preset('anthropic'));
+		expect(s.hasSession.value).toBe(true);
+	});
+
+	test('loggingIn está en true mientras el navegador espera y vuelve a false al terminar', async () => {
+		let soltar: () => void = () => {};
+		const f = fake({}, ACTIVE, {
+			providerLogin: () =>
+				new Promise<void>((resolve) => {
+					soltar = resolve;
+				}),
+		});
+		const s = useAssistantSettings(MESSAGES, f.deps);
+		await s.refresh();
+		const pending = s.selectPreset(preset('anthropic'));
+		while (!s.loggingIn.value) await Promise.resolve();
+		expect(s.loggingIn.value).toBe(true);
+		soltar();
+		await pending;
+		expect(s.loggingIn.value).toBe(false);
+	});
+
+	test('si el login rechaza queda el error, no se lanza y loggingIn vuelve a false', async () => {
+		const f = fake({}, ACTIVE, {
+			providerLogin: async () => {
+				throw 'El login web no se completó.';
+			},
+		});
+		const s = useAssistantSettings(MESSAGES, f.deps);
+		await s.refresh();
+		await s.selectPreset(preset('anthropic'));
+		expect(s.error.value).toContain('El login web no se completó.');
+		expect(s.loggingIn.value).toBe(false);
+		expect(s.busy.value).toBe(false);
+	});
+
+	test('con errorLogin definido el fallo del login usa ese mensaje', async () => {
+		const f = fake({}, ACTIVE, {
+			providerLogin: async () => {
+				throw 'x';
+			},
+		});
+		const s = useAssistantSettings({ ...MESSAGES, errorLogin: (r) => `login: ${r}` }, f.deps);
+		await s.refresh();
+		await s.selectPreset(preset('anthropic'));
+		expect(s.error.value).toBe('login: x');
+	});
+
+	test('si setProvider falla no se llama al login', async () => {
+		const f = fake({}, ACTIVE, {
+			setProvider: async () => {
+				throw 'rechazado';
+			},
+		});
+		const s = useAssistantSettings(MESSAGES, f.deps);
+		await s.refresh();
+		await s.selectPreset(preset('anthropic'));
+		expect(f.log).not.toContain('providerLogin');
+		expect(s.error.value).toContain('rechazado');
+		expect(s.restartPending.value).toBe(false);
+	});
+
+	test('un preset con clave nunca abre el login', async () => {
+		const f = fake({}, ACTIVE);
+		const s = useAssistantSettings(MESSAGES, f.deps);
+		await s.refresh();
+		await s.selectPreset(preset('groq'), 'gsk-clave');
+		expect(f.log).not.toContain('providerLogin');
+	});
+
+	test('con la unidad apagada o un demonio viejo el preset de Anthropic no hace nada', async () => {
+		const apagado = fake({}, INACTIVE);
+		const a = useAssistantSettings(MESSAGES, apagado.deps);
+		await a.refresh();
+		await a.selectPreset(preset('anthropic'));
+		expect(apagado.log).not.toContain('providerLogin');
+		expect(apagado.authMethods).toEqual([]);
+
+		const viejo = fake({}, ACTIVE, { getProvider: async () => null });
+		const v = useAssistantSettings(MESSAGES, viejo.deps);
+		await v.refresh();
+		await v.selectPreset(preset('anthropic'));
+		expect(viejo.log).not.toContain('providerLogin');
+		expect(viejo.authMethods).toEqual([]);
+	});
+});
+
+describe('useAssistantSettings: loginProvider', () => {
+	const conAnthropic = {
+		assistant: {
+			backend: 'anthropic',
+			url: 'https://api.anthropic.com/v1',
+			model: 'claude-x',
+			allow_remote: true,
+		},
+	};
+
+	test('lanza el login y refresca la sesión', async () => {
+		let hay = false;
+		let llamadas = 0;
+		const f = fake(conAnthropic, ACTIVE, {
+			hasSession: async () => hay,
+			providerLogin: async () => {
+				llamadas++;
+				hay = true;
+			},
+		});
+		const s = useAssistantSettings(MESSAGES, f.deps);
+		await s.refresh();
+		await s.loginProvider();
+		expect(llamadas).toBe(1);
+		expect(s.hasSession.value).toBe(true);
+		expect(s.busy.value).toBe(false);
+		expect(s.loggingIn.value).toBe(false);
+	});
+
+	test('con la unidad inactiva no hace nada', async () => {
+		const f = fake(conAnthropic, INACTIVE);
+		const s = useAssistantSettings(MESSAGES, f.deps);
+		await s.refresh();
+		await s.loginProvider();
+		expect(f.log).not.toContain('providerLogin');
+	});
+
+	test('con un demonio viejo (proveedor null) no hace nada', async () => {
+		const f = fake(conAnthropic, ACTIVE, { getProvider: async () => null });
+		const s = useAssistantSettings(MESSAGES, f.deps);
+		await s.refresh();
+		await s.loginProvider();
+		expect(f.log).not.toContain('providerLogin');
+	});
+
+	test('con un login en curso no lanza otro', async () => {
+		let llamadas = 0;
+		let soltar: () => void = () => {};
+		const f = fake(conAnthropic, ACTIVE, {
+			providerLogin: () => {
+				llamadas++;
+				return new Promise<void>((resolve) => {
+					soltar = resolve;
+				});
+			},
+		});
+		const s = useAssistantSettings(MESSAGES, f.deps);
+		await s.refresh();
+		const primero = s.loginProvider();
+		while (!s.loggingIn.value) await Promise.resolve();
+		await s.loginProvider();
+		expect(llamadas).toBe(1);
+		soltar();
+		await primero;
+		expect(s.loggingIn.value).toBe(false);
+	});
+
+	test('si el login falla deja el error tal cual y no refresca la sesión', async () => {
+		const f = fake(conAnthropic, ACTIVE, {
+			providerLogin: async () => {
+				throw 'El login web no está disponible: falta la CLI de Claude (ant).';
+			},
+		});
+		const s = useAssistantSettings(MESSAGES, f.deps);
+		await s.refresh();
+		f.sessionCalls.length = 0;
+		await s.loginProvider();
+		expect(s.error.value).toContain('falta la CLI de Claude');
+		expect(f.sessionCalls).toEqual([]);
+		expect(s.loggingIn.value).toBe(false);
+	});
+
+	test('si no se puede preguntar por la sesión después del login queda «no disponible», no «sin sesión»', async () => {
+		let primera = true;
+		const f = fake(conAnthropic, ACTIVE, {
+			hasSession: async () => {
+				if (primera) {
+					primera = false;
+					return false;
+				}
+				throw new Error('bus caído');
+			},
+		});
+		const s = useAssistantSettings(MESSAGES, f.deps);
+		await s.refresh();
+		await s.loginProvider();
+		expect(s.hasSession.value).toBeNull();
+	});
+});
+
+describe('useAssistantSettings: estado de la sesión de login web', () => {
+	test('refresh deja hasSession en true o false según contesta el demonio', async () => {
+		for (const respuesta of [true, false]) {
+			const f = fake({}, ACTIVE, { hasSession: async () => respuesta });
+			const s = useAssistantSettings(MESSAGES, f.deps);
+			await s.refresh();
+			expect(s.hasSession.value).toBe(respuesta);
+		}
+	});
+
+	test('un demonio sin HasProviderSession (null) queda en null', async () => {
+		const f = fake({}, ACTIVE, { hasSession: async () => null });
+		const s = useAssistantSettings(MESSAGES, f.deps);
+		await s.refresh();
+		expect(s.hasSession.value).toBeNull();
+	});
+
+	test('si la consulta rechaza queda en null y no rompe lo demás', async () => {
+		const f = fake({}, ACTIVE, {
+			hasSession: async () => {
+				throw new Error('sin bus');
+			},
+		});
+		const s = useAssistantSettings(MESSAGES, f.deps);
+		await s.refresh();
+		expect(s.hasSession.value).toBeNull();
+		expect(s.status.value).toEqual(STATUS);
+		expect(s.error.value).toBe('');
+	});
+
+	test('con la unidad inactiva no se pregunta y queda sin preguntar', async () => {
+		const f = fake({}, INACTIVE);
+		const s = useAssistantSettings(MESSAGES, f.deps);
+		await s.refresh();
+		expect(f.sessionCalls).toEqual([]);
+		expect(s.hasSession.value).toBeUndefined();
+	});
+
+	test('al apagar el servicio se limpia la sesión', async () => {
+		const f = fake({}, ACTIVE, { hasSession: async () => true });
+		const s = useAssistantSettings(MESSAGES, f.deps);
+		await s.refresh();
+		expect(s.hasSession.value).toBe(true);
+		await s.toggleService(false);
+		expect(s.hasSession.value).toBeUndefined();
 	});
 });

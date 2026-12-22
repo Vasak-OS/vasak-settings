@@ -10,6 +10,7 @@ import { describe, expect, test } from 'bun:test';
 import { validateModelDraft } from '../src/utils/assistant-config';
 import {
 	ASSISTANT_PRESETS,
+	authMethodFor,
 	GENERIC_PRESET_ICON,
 	presetForUrl,
 	presetToDraft,
@@ -23,6 +24,9 @@ const preset = (id: string) => {
 };
 
 const remotes = ASSISTANT_PRESETS.filter((p) => p.enabled && p.id !== 'ollama');
+// Los de clave traen un modelo de arranque; Anthropic (login web) lo elige la
+// persona de la lista viva, así que su sugerencia puede ir vacía.
+const withKey = remotes.filter((p) => p.auth === 'key');
 
 describe('el catálogo de presets', () => {
 	test('los ids son únicos y cada preset tiene nombre', () => {
@@ -31,11 +35,9 @@ describe('el catálogo de presets', () => {
 		for (const p of ASSISTANT_PRESETS) expect(p.label.trim()).not.toBe('');
 	});
 
-	test('cada preset de nube trae un modelo sugerido y una dirección https', () => {
-		for (const p of remotes) {
-			expect(p.model.trim()).not.toBe('');
-			expect(new URL(p.url).protocol).toBe('https:');
-		}
+	test('cada preset de nube trae una dirección https y los de clave, además, un modelo sugerido', () => {
+		for (const p of remotes) expect(new URL(p.url).protocol).toBe('https:');
+		for (const p of withKey) expect(p.model.trim()).not.toBe('');
 	});
 
 	test('la dirección guardada no rompe «{base}/chat/completions» del demonio', () => {
@@ -68,15 +70,16 @@ describe('el catálogo de presets', () => {
 		}
 	});
 
-	test('Anthropic está deshabilitado y espera el inicio de sesión', () => {
+	test('Anthropic está habilitado y entra por el inicio de sesión, sin clave', () => {
 		const anthropic = preset('anthropic');
-		expect(anthropic.enabled).toBe(false);
+		expect(anthropic.enabled).toBe(true);
 		expect(anthropic.auth).toBe('oauth');
+		expect(anthropic.backend).toBe('anthropic');
 	});
 
-	test('los que se pueden elegir son todos menos los deshabilitados', () => {
+	test('los que se pueden elegir son todos menos los deshabilitados e incluyen Anthropic', () => {
 		const ids = selectablePresets().map((p) => p.id);
-		expect(ids).not.toContain('anthropic');
+		expect(ids).toContain('anthropic');
 		expect(ids).toContain('ollama');
 		expect(ids).toHaveLength(ASSISTANT_PRESETS.filter((p) => p.enabled).length);
 	});
@@ -106,10 +109,17 @@ describe('los iconos de los presets', () => {
 });
 
 describe('presetToDraft', () => {
-	test('el borrador de cada preset habilitado pasa la validación del guardado', () => {
-		for (const p of ASSISTANT_PRESETS.filter((candidate) => candidate.enabled)) {
+	test('el borrador de cada preset habilitado con modelo sugerido pasa la validación del guardado', () => {
+		for (const p of ASSISTANT_PRESETS.filter((candidate) => candidate.enabled && candidate.model)) {
 			expect(validateModelDraft(presetToDraft(p))).toEqual([]);
 		}
+	});
+
+	test('el borrador de Anthropic sólo espera el modelo, que se elige de la lista viva', () => {
+		expect(validateModelDraft(presetToDraft(preset('anthropic')))).toEqual([
+			'views.assistant.errors.remoteModel',
+		]);
+		expect(validateModelDraft(presetToDraft(preset('anthropic'), 'claude-x'))).toEqual([]);
 	});
 
 	test('copia backend, dirección y permiso remoto del preset', () => {
@@ -129,6 +139,19 @@ describe('presetToDraft', () => {
 
 	test('un modelo vacío elegido a propósito no vuelve a la sugerencia', () => {
 		expect(presetToDraft(preset('groq'), '').model).toBe('');
+	});
+});
+
+describe('authMethodFor', () => {
+	test('Anthropic entra por login web y el resto por clave', () => {
+		expect(authMethodFor('anthropic')).toBe('oauth');
+		expect(authMethodFor('openai')).toBe('api_key');
+		expect(authMethodFor('ollama')).toBe('api_key');
+	});
+
+	test('un backend desconocido o vacío no es oauth', () => {
+		expect(authMethodFor('')).toBe('api_key');
+		expect(authMethodFor('Anthropic')).toBe('api_key');
 	});
 });
 

@@ -2261,4 +2261,224 @@ mod tests {
             assert!(unit.installed || !unit.active);
         }
     }
+
+    // ── Método de autenticación (#75) ─────────────────────────────────────────
+
+    #[test]
+    fn el_metodo_de_autenticacion_conocido_vuelve_recortado() {
+        assert_eq!(validate_auth_method("api_key"), Ok("api_key"));
+        assert_eq!(validate_auth_method("oauth"), Ok("oauth"));
+        assert_eq!(validate_auth_method("  oauth \n"), Ok("oauth"));
+    }
+
+    #[test]
+    fn un_metodo_de_autenticacion_vacio_o_desconocido_se_rechaza() {
+        for metodo in [
+            "",
+            "   ",
+            "OAuth",
+            "password",
+            "api-key",
+            "oauth2",
+            "api_key;oauth",
+        ] {
+            assert!(validate_auth_method(metodo).is_err(), "{metodo:?}");
+        }
+    }
+
+    #[test]
+    fn un_metodo_invalido_corta_antes_de_tocar_el_bus() {
+        // Sin bus de sesión alguno: si llegara a llamar, el error sería otro.
+        let error = tauri::async_runtime::block_on(set_assistant_provider(
+            "openai".into(),
+            "https://api.ejemplo.com/v1".into(),
+            "gpt-x".into(),
+            true,
+            "token".into(),
+        ))
+        .unwrap_err();
+        assert_eq!(error, "El método de autenticación no es válido.");
+    }
+
+    #[test]
+    fn el_proveedor_va_a_la_ventana_con_authmethod_en_camel_case() {
+        let json = serde_json::to_value(AssistantProvider {
+            backend: "anthropic".into(),
+            url: String::new(),
+            model: "claude-x".into(),
+            allow_remote: true,
+            auth_method: "oauth".into(),
+        })
+        .unwrap();
+        assert_eq!(json["authMethod"], "oauth");
+        assert_eq!(json["allowRemote"], true);
+        assert!(json.get("auth_method").is_none());
+    }
+
+    // ── Compatibilidad con un daemon viejo (firma de 4 campos) ────────────────
+
+    fn error_de_metodo(nombre: &str) -> zbus5::Error {
+        use zbus5::names::ErrorName;
+        let mensaje = zbus5::message::Message::method_call("/", "X")
+            .unwrap()
+            .build(&())
+            .unwrap();
+        zbus5::Error::MethodError(
+            ErrorName::try_from(nombre.to_string()).unwrap().into(),
+            Some("descripcion".into()),
+            mensaje,
+        )
+    }
+
+    #[test]
+    fn el_rechazo_de_firma_del_dispatch_de_zbus_es_un_desajuste_de_firma() {
+        assert!(is_signature_mismatch(&error_de_metodo(ZBUS_DISPATCH_ERROR)));
+    }
+
+    #[test]
+    fn la_respuesta_de_4_campos_leida_como_5_es_un_desajuste_de_firma_real() {
+        // Lo que responde un daemon viejo a `GetProvider`, deserializado como lo
+        // hace `get_assistant_provider` con la tupla nueva: el error sale de zbus.
+        let respuesta = zbus5::message::Message::method_call("/", "X")
+            .unwrap()
+            .build(&("openai", "https://a.com", "gpt-x", true))
+            .unwrap();
+        let error: zbus5::Error = respuesta
+            .body()
+            .deserialize::<(String, String, String, bool, String)>()
+            .unwrap_err();
+        assert!(is_signature_mismatch(&error), "{error:?}");
+        // Y la forma vieja sí entra, que es el reintento.
+        assert!(respuesta
+            .body()
+            .deserialize::<(String, String, String, bool)>()
+            .is_ok());
+    }
+
+    #[test]
+    fn los_errores_propios_del_demonio_y_el_metodo_desconocido_no_son_desajuste() {
+        for nombre in [
+            format!("{ERROR_PREFIX}InvalidArgs"),
+            format!("{ERROR_PREFIX}Unavailable"),
+            format!("{ERROR_PREFIX}AccessDenied"),
+            UNKNOWN_METHOD.to_string(),
+            "org.freedesktop.DBus.Error.NoReply".to_string(),
+            "org.freedesktop.zbus.ErrorX".to_string(),
+        ] {
+            assert!(
+                !is_signature_mismatch(&error_de_metodo(&nombre)),
+                "{nombre}"
+            );
+        }
+        assert!(!is_signature_mismatch(&zbus5::Error::Failure("x".into())));
+        assert!(!is_signature_mismatch(&zbus5::Error::InvalidReply));
+    }
+
+    #[test]
+    fn el_aviso_de_firma_vieja_no_copia_nada_del_error_y_no_es_un_error() {
+        let linea = old_signature_line("SetProvider (https://a.com)");
+        assert_eq!(
+            linea,
+            "vasak-assistant: SetProvider (https://a.com): el servicio usa una firma vieja; se reintenta con la forma vieja"
+        );
+        assert!(!linea.contains("falló"));
+    }
+
+    // ── Login web: `ant auth login` ───────────────────────────────────────────
+
+    /// `VASAK_ANT_BIN` es del proceso entero: las pruebas que lo tocan van de a una.
+    static ANT_EN_USO: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+    /// Un `ant` de mentira: guarda el script en un directorio propio y lo deja
+    /// apuntado en `VASAK_ANT_BIN`. Devuelve el directorio para limpiarlo.
+    fn ant_de_mentira(nombre: &str, script: &str) -> std::path::PathBuf {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = std::env::temp_dir().join(format!("vasak-ant-{nombre}-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let ruta = dir.join("ant");
+        std::fs::write(&ruta, format!("#!/bin/sh\n{script}\n")).unwrap();
+        std::fs::set_permissions(&ruta, std::fs::Permissions::from_mode(0o755)).unwrap();
+        std::env::set_var(ANT_BIN_ENV, &ruta);
+        dir
+    }
+
+    fn correr_login(paused: bool) -> Result<(), String> {
+        let mut builder = tokio::runtime::Builder::new_current_thread();
+        builder.enable_all();
+        if paused {
+            builder.start_paused(true);
+        }
+        builder
+            .build()
+            .unwrap()
+            .block_on(assistant_provider_login())
+    }
+
+    #[test]
+    fn el_login_termina_bien_si_ant_sale_con_cero() {
+        let _g = ANT_EN_USO.lock().unwrap_or_else(|e| e.into_inner());
+        // Comprueba además que se lo llama con `auth login`.
+        let dir = ant_de_mentira("ok", r#"[ "$1" = auth ] && [ "$2" = login ] || exit 9"#);
+        let resultado = correr_login(false);
+        std::env::remove_var(ANT_BIN_ENV);
+        let _ = std::fs::remove_dir_all(dir);
+        assert_eq!(resultado, Ok(()));
+    }
+
+    #[test]
+    fn el_login_falla_si_ant_sale_con_error_y_no_filtra_su_salida() {
+        let _g = ANT_EN_USO.lock().unwrap_or_else(|e| e.into_inner());
+        let dir = ant_de_mentira(
+            "fallo",
+            "echo TOKEN-SECRETO-stdout; echo TOKEN-SECRETO-stderr >&2; exit 3",
+        );
+        let resultado = correr_login(false);
+        std::env::remove_var(ANT_BIN_ENV);
+        let _ = std::fs::remove_dir_all(dir);
+        let error = resultado.unwrap_err();
+        assert_eq!(error, "El login web no se completó.");
+        assert!(!error.contains("SECRETO"));
+    }
+
+    #[test]
+    fn el_login_sin_la_cli_ant_dice_que_no_esta_disponible() {
+        let _g = ANT_EN_USO.lock().unwrap_or_else(|e| e.into_inner());
+        std::env::set_var(ANT_BIN_ENV, "/no/existe/ant-de-mentira");
+        let resultado = correr_login(false);
+        std::env::remove_var(ANT_BIN_ENV);
+        let error = resultado.unwrap_err();
+        assert!(error.contains("no está disponible"), "{error}");
+        assert!(error.contains("ant"), "{error}");
+    }
+
+    #[test]
+    fn el_login_que_se_cuelga_se_cancela_por_plazo_sin_filtrar_nada() {
+        let _g = ANT_EN_USO.lock().unwrap_or_else(|e| e.into_inner());
+        let dir = ant_de_mentira("cuelga", "echo TOKEN-SECRETO; exec sleep 1000");
+        // Reloj en pausa: el plazo de 300 s vence al instante, sin dormir.
+        let resultado = correr_login(true);
+        std::env::remove_var(ANT_BIN_ENV);
+        let _ = std::fs::remove_dir_all(dir);
+        let error = resultado.unwrap_err();
+        assert_eq!(error, "El login web tardó demasiado y se canceló.");
+        assert!(!error.contains("SECRETO"));
+    }
+
+    #[test]
+    fn las_lineas_del_login_llevan_solo_codigo_o_clase_nunca_la_salida() {
+        assert_eq!(
+            login_exit_line(Some(3)),
+            "vasak-assistant: ant auth login salió con error (código 3)"
+        );
+        assert_eq!(
+            login_exit_line(None),
+            "vasak-assistant: ant auth login terminó por una señal"
+        );
+        assert!(login_missing_line().contains("/usr/bin/ant"));
+        assert_eq!(
+            login_spawn_error_line(std::io::ErrorKind::PermissionDenied),
+            "vasak-assistant: ant auth login no se pudo ejecutar: PermissionDenied"
+        );
+        assert!(login_timeout_line().contains("plazo"));
+    }
 }
