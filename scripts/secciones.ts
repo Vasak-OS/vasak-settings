@@ -173,6 +173,10 @@ export const PALABRAS: Record<string, Record<(typeof IDIOMAS)[number], string[]>
 		es: ['zona horaria', 'reloj'],
 		en: ['timezone', 'clock'],
 	},
+	'weather-units': {
+		es: ['temperatura', 'grados', 'viento', 'celsius', 'fahrenheit'],
+		en: ['temperature', 'degrees', 'wind', 'celsius', 'fahrenheit'],
+	},
 	power: {
 		es: ['batería', 'suspender', 'ahorro de energía'],
 		en: ['battery', 'suspend', 'power saving'],

@@ -160,6 +160,11 @@ const routes = [
 		component: () => import('@/views/LanguageKeyboardView.vue'),
 	},
 	{
+		path: '/weather-units',
+		name: 'weather-units',
+		component: () => import('@/views/WeatherUnitsView.vue'),
+	},
+	{
 		path: '/actualizaciones',
 		name: 'actualizaciones',
 		component: () => import('@/views/ActualizacionesView.vue'),
