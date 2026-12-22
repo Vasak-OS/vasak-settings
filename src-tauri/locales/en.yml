@@ -60,6 +60,7 @@ sidebar:
     onlineAccounts: Online Accounts
     languageKeyboard: Language and Keyboard
     datetime: Date and time
+    weatherUnits: Weather units
     brightness: Brightness and night light
     power: Power
     gameMode: Game mode
@@ -1486,6 +1487,19 @@ views:
       gamemode:
         title: GameMode
         description: Asks GameMode to tune the system for gaming (CPU governor, game priority) while it lasts.
+  weatherUnits:
+    title: Weather units
+    description: The units the weather widget shows temperature and wind in.
+    section: Units
+    temperature: Temperature
+    temperatureHint: The temperature scale in the weather widget.
+    windSpeed: Wind
+    windSpeedHint: The wind speed unit in the weather widget.
+    units:
+      celsius: Celsius (°C)
+      fahrenheit: Fahrenheit (°F)
+      kmh: Kilometers per hour (km/h)
+      mph: Miles per hour (mph)
   monitors:
     title: Displays
     description: Manage the settings of your monitors and displays.

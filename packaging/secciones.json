@@ -402,6 +402,30 @@
 		}
 	},
 	{
+		"id": "weather-units",
+		"icono": "weather-few-clouds",
+		"nombres": {
+			"es": "Unidades del clima",
+			"en": "Weather units"
+		},
+		"palabras": {
+			"es": [
+				"temperatura",
+				"grados",
+				"viento",
+				"celsius",
+				"fahrenheit"
+			],
+			"en": [
+				"temperature",
+				"degrees",
+				"wind",
+				"celsius",
+				"fahrenheit"
+			]
+		}
+	},
+	{
 		"id": "brightness",
 		"icono": "display-brightness",
 		"nombres": {

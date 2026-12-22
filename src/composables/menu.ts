@@ -156,6 +156,11 @@ export function categoriasDelMenu(t: Traductor): SidebarCategory[] {
 					icon: 'preferences-desktop-locale',
 				},
 				{ id: 'datetime', label: t('sidebar.items.datetime'), icon: 'preferences-system-time' },
+				{
+					id: 'weather-units',
+					label: t('sidebar.items.weatherUnits'),
+					icon: 'weather-few-clouds',
+				},
 				{ id: 'brightness', label: t('sidebar.items.brightness'), icon: 'display-brightness' },
 				{ id: 'power', label: t('sidebar.items.power'), icon: 'battery' },
 				{ id: 'game-mode', label: t('sidebar.items.gameMode'), icon: 'applications-games' },

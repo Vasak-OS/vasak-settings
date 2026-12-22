@@ -60,6 +60,7 @@ sidebar:
     onlineAccounts: Cuentas en Línea
     languageKeyboard: Idioma y Teclado
     datetime: Fecha y hora
+    weatherUnits: Unidades del clima
     brightness: Brillo y luz nocturna
     power: Energía
     gameMode: Modo juego
@@ -1490,6 +1491,19 @@ views:
       gamemode:
         title: GameMode
         description: Le pide a GameMode que ajuste el sistema para jugar (procesador, prioridad del juego) mientras dura.
+  weatherUnits:
+    title: Unidades del clima
+    description: En qué unidad muestra el widget de clima la temperatura y el viento.
+    section: Unidades
+    temperature: Temperatura
+    temperatureHint: La escala de la temperatura en el widget de clima.
+    windSpeed: Viento
+    windSpeedHint: La unidad de la velocidad del viento en el widget de clima.
+    units:
+      celsius: Celsius (°C)
+      fahrenheit: Fahrenheit (°F)
+      kmh: Kilómetros por hora (km/h)
+      mph: Millas por hora (mph)
   monitors:
     title: Pantallas
     description: Administra la configuración de tus monitores y pantallas.
