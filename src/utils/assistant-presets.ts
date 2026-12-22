@@ -93,7 +93,7 @@ export const ASSISTANT_PRESETS: readonly AssistantPreset[] = [
 		model: 'meta-llama/llama-3.3-70b-instruct:free',
 		icon: GENERIC_PRESET_ICON,
 	}),
-	// Depende del inicio de sesión de Anthropic (vasak-assistant#76).
+	// Entra con el login web de Claude (`ant auth login`), sin clave.
 	preset({
 		id: 'anthropic',
 		label: 'Anthropic',
@@ -101,10 +101,13 @@ export const ASSISTANT_PRESETS: readonly AssistantPreset[] = [
 		url: 'https://api.anthropic.com/v1',
 		model: '',
 		auth: 'oauth',
-		enabled: false,
 		icon: 'claude',
 	}),
 ];
+
+/** El método de autenticación que se guarda para un backend: Anthropic entra por login web. */
+export const authMethodFor = (backend: string): 'api_key' | 'oauth' =>
+	backend === 'anthropic' ? 'oauth' : 'api_key';
 
 /** El borrador de guardado de un preset; `model` pisa la sugerencia si ya se eligió uno. */
 export function presetToDraft(preset: AssistantPreset, model?: string): ModelDraft {

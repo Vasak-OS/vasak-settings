@@ -20,8 +20,10 @@ import {
 	type AssistantUnitState,
 	assistantCapabilities,
 	assistantHasProviderKey,
+	assistantHasProviderSession,
 	assistantMemoryStatus,
 	assistantModels,
+	assistantProviderLogin,
 	assistantStatus,
 	assistantUnitState,
 	clearAssistantMemory,
@@ -46,7 +48,7 @@ import {
 	validateModelDraft,
 	writeAssistantConfig,
 } from '@/utils/assistant-config';
-import { type AssistantPreset, presetToDraft } from '@/utils/assistant-presets';
+import { type AssistantPreset, authMethodFor, presetToDraft } from '@/utils/assistant-presets';
 import { CONSENT_RESOURCE } from '@/utils/assistant-state';
 
 export interface AssistantDeps {
@@ -61,7 +63,17 @@ export interface AssistantDeps {
 	hasKey: (url: string) => Promise<boolean | null>;
 	setKey: (url: string, key: string) => Promise<void>;
 	/** Guarda el proveedor en `provider.json` por D-Bus; el demonio valida y puede rechazar. */
-	setProvider: (backend: string, url: string, model: string, allowRemote: boolean) => Promise<void>;
+	setProvider: (
+		backend: string,
+		url: string,
+		model: string,
+		allowRemote: boolean,
+		authMethod: string
+	) => Promise<void>;
+	/** Si hay sesión de login web; `null` si el demonio es viejo y no tiene `HasProviderSession`. */
+	hasSession: () => Promise<boolean | null>;
+	/** Lanza el login web (`ant auth login`); vuelve cuando la persona terminó, o rechaza con el motivo. */
+	providerLogin: () => Promise<void>;
 	/** El proveedor guardado; `null` si el demonio es viejo y no tiene `GetProvider`. */
 	getProvider: () => Promise<AssistantProvider | null>;
 	memoryStatus: () => Promise<AssistantMemoryStatus | null>;
@@ -93,6 +105,8 @@ const defaultDeps: AssistantDeps = {
 	hasKey: assistantHasProviderKey,
 	setKey: setAssistantProviderKey,
 	setProvider: setAssistantProvider,
+	hasSession: assistantHasProviderSession,
+	providerLogin: assistantProviderLogin,
 	getProvider: getAssistantProvider,
 	memoryStatus: assistantMemoryStatus,
 	setMemoryEnabled: setAssistantMemoryEnabled,
@@ -119,6 +133,8 @@ export interface AssistantMessages {
 	errorConsentRead: (reason: string) => string;
 	/** Se agrega al error cuando la clave ya quedó en el llavero y el proveedor no se pudo guardar. */
 	keyKept?: () => string;
+	/** Mensaje de un login web que falló; sin él se usa `errorSaving`. */
+	errorLogin?: (reason: string) => string;
 }
 
 export interface AssistantSettings {
@@ -141,6 +157,10 @@ export interface AssistantSettings {
 	confirmingClear: Ref<boolean>;
 	/** `true`/`false`: hay o no clave; `null`: el demonio es viejo y no sabe contestar; `undefined`: no se preguntó. */
 	hasKey: Ref<boolean | null | undefined>;
+	/** Sesión de login web: `true`/`false`; `null`: demonio viejo o sin `ant`; `undefined`: no se preguntó. */
+	hasSession: Ref<boolean | null | undefined>;
+	/** El login web está en curso (el navegador está abierto esperando a la persona). */
+	loggingIn: Ref<boolean>;
 	config: Ref<AssistantConfig>;
 	nameDraft: Ref<string>;
 	draft: Ref<ModelDraft>;
@@ -172,6 +192,8 @@ export interface AssistantSettings {
 	confirmingRestart: Ref<boolean>;
 	/** Aplica un preset: clave (si pide), proveedor, y después pide confirmar el reinicio. */
 	selectPreset: (preset: AssistantPreset, key?: string) => Promise<void>;
+	/** Lanza el login web de Claude y refresca el estado de la sesión; el error se muestra, no rompe. */
+	loginProvider: () => Promise<void>;
 	/** Guarda el modelo elegido de la lista viva del proveedor guardado. */
 	selectModel: () => Promise<void>;
 	askRestart: () => void;
@@ -222,6 +244,8 @@ export function useAssistantSettings(
 	const consentError = ref('');
 	const models = ref<string[] | null>(null);
 	const hasKey = ref<boolean | null | undefined>(undefined);
+	const hasSession = ref<boolean | null | undefined>(undefined);
+	const loggingIn = ref(false);
 	const provider = ref<AssistantProvider | null | undefined>(undefined);
 	const providerErrors = ref<string[]>([]);
 	const modelChoice = ref('');
@@ -318,6 +342,7 @@ export function useAssistantSettings(
 		capabilities.value = null;
 		models.value = null;
 		hasKey.value = undefined;
+		hasSession.value = undefined;
 		memoryStatus.value = undefined;
 		memoryError.value = '';
 		provider.value = undefined;
@@ -326,11 +351,12 @@ export function useAssistantSettings(
 		if (!unit.value?.active) return;
 		await loadProvider();
 		const url = config.value.url;
-		const [st, caps, list, key, mem] = await Promise.allSettled([
+		const [st, caps, list, key, sess, mem] = await Promise.allSettled([
 			deps.status(),
 			deps.capabilities(),
 			deps.models(),
 			deps.hasKey(url),
+			Promise.resolve().then(() => deps.hasSession()),
 			Promise.resolve().then(() => deps.memoryStatus()),
 		]);
 		if (st.status === 'fulfilled') status.value = st.value;
@@ -338,6 +364,8 @@ export function useAssistantSettings(
 		if (list.status === 'fulfilled') models.value = list.value;
 		updateModelPending();
 		if (key.status === 'fulfilled') hasKey.value = key.value;
+		// Si no se pudo preguntar es «no disponible» (`null`), nunca «sin sesión».
+		hasSession.value = sess.status === 'fulfilled' ? sess.value : null;
 		// `null` es un demonio viejo; un rechazo es otra cosa y no se disfraza de eso.
 		if (mem.status === 'fulfilled') memoryStatus.value = mem.value;
 		else memoryError.value = String(mem.reason);
@@ -454,7 +482,13 @@ export function useAssistantSettings(
 
 	/** Guarda el borrador por D-Bus y, si el servicio corre, pide confirmar el reinicio. */
 	const applyProvider = async (target: ModelDraft) => {
-		await deps.setProvider(target.backend, target.url.trim(), target.model.trim(), target.remote);
+		await deps.setProvider(
+			target.backend,
+			target.url.trim(),
+			target.model.trim(),
+			target.remote,
+			authMethodFor(target.backend)
+		);
 		if (unit.value?.active) restartPending.value = true;
 		await refresh();
 		askRestart();
@@ -467,6 +501,27 @@ export function useAssistantSettings(
 			await applyProvider(draft.value);
 			forcedPending.value = isCloud(draft.value);
 		});
+	};
+
+	/** Lanza el login web y, al terminar, vuelve a preguntar si hay sesión. */
+	const doLogin = async () => {
+		loggingIn.value = true;
+		try {
+			await deps.providerLogin();
+		} catch (err) {
+			error.value = (messages.errorLogin ?? messages.errorSaving)(String(err));
+			return;
+		} finally {
+			loggingIn.value = false;
+		}
+		hasSession.value = await Promise.resolve()
+			.then(() => deps.hasSession())
+			.catch(() => null);
+	};
+
+	const loginProvider = async () => {
+		if (!unit.value?.active || provider.value === null || loggingIn.value) return;
+		await run((reason) => reason, doLogin);
 	};
 
 	const selectPreset = async (preset: AssistantPreset, key = '') => {
@@ -500,6 +555,9 @@ export function useAssistantSettings(
 			}
 			// La sugerencia del catálogo no basta en la nube: falta elegir de la lista viva.
 			forcedPending.value = isCloud(target);
+			// Login web: sin clave; el proveedor ya quedó guardado con `oauth` y ahora
+			// se abre el navegador. Si falla, el error se ve y «Iniciar sesión» reintenta.
+			if (preset.auth === 'oauth') await doLogin();
 		});
 	};
 
@@ -640,6 +698,8 @@ export function useAssistantSettings(
 		consentError,
 		models,
 		hasKey,
+		hasSession,
+		loggingIn,
 		provider,
 		providerErrors,
 		modelChoice,
@@ -647,6 +707,7 @@ export function useAssistantSettings(
 		restartPending,
 		confirmingRestart,
 		selectPreset,
+		loginProvider,
 		selectModel,
 		askRestart,
 		cancelRestart,

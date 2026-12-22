@@ -69,6 +69,8 @@ export interface AssistantProvider {
 	url: string;
 	model: string;
 	allowRemote: boolean;
+	/** Cómo se autentica: `api_key` o `oauth` (login web de Claude). */
+	authMethod: string;
 }
 
 /** Guarda el proveedor; cadena vacía omite el campo. El demonio valida y puede rechazar. */
@@ -76,8 +78,17 @@ export const setAssistantProvider = (
 	backend: string,
 	url: string,
 	model: string,
-	allowRemote: boolean
-): Promise<void> => invoke<void>('set_assistant_provider', { backend, url, model, allowRemote });
+	allowRemote: boolean,
+	authMethod: string
+): Promise<void> =>
+	invoke<void>('set_assistant_provider', { backend, url, model, allowRemote, authMethod });
+
+/** Si hay sesión de login web (OAuth); `null` si el demonio es viejo y no sabe contestar. */
+export const assistantHasProviderSession = (): Promise<boolean | null> =>
+	invoke<boolean | null>('assistant_has_provider_session');
+
+/** Lanza `ant auth login`: `ant` abre el navegador y espera a que la persona termine. */
+export const assistantProviderLogin = (): Promise<void> => invoke<void>('assistant_provider_login');
 
 /** El proveedor guardado; `null` si el demonio es viejo y no tiene `GetProvider`. */
 export const getAssistantProvider = (): Promise<AssistantProvider | null> =>
