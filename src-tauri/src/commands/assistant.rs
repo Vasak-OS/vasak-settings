@@ -26,6 +26,7 @@ use std::os::fd::{AsFd, AsRawFd, BorrowedFd};
 use std::os::unix::fs::MetadataExt;
 use std::path::Path;
 use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use serde::Serialize;
@@ -1004,6 +1005,58 @@ const ANT_BIN_ENV: &str = "VASAK_ANT_BIN";
 /// plazo es largo; al vencer se mata el proceso.
 const LOGIN_TIMEOUT: Duration = Duration::from_secs(300);
 
+/// El `PATH` acotado con el que corre `ant`: sólo las rutas del sistema. No se
+/// hereda el de la sesión (podría venir envenenado por `~/.config/environment.d`);
+/// a `ant` le alcanza con esto para los pocos binarios que invoca. Igual que el
+/// `SAFE_PATH` del broker en `vasak-assistant`.
+const SAFE_PATH: &str = "/usr/bin:/bin";
+
+/// El subdirectorio de config de `ant` bajo el home, donde guarda y rota el perfil
+/// OAuth. Se le pasa explícito en `ANTHROPIC_CONFIG_DIR`, el mismo valor canónico
+/// que usa el broker: así el token del login queda donde el broker lo lee.
+const ANT_CONFIG_SUBDIR: &str = ".config/anthropic";
+
+/// Las únicas variables del entorno de sesión que se copian a `ant`: lo mínimo
+/// para que abra el navegador. No llevan credenciales. Todo lo demás —incluidas
+/// `ANTHROPIC_*`, `BROWSER`, `LD_PRELOAD` y `LD_LIBRARY_PATH`— se deja afuera a
+/// propósito (ver `assistant_provider_login`).
+const LOGIN_GRAPHICAL_ENV: [&str; 8] = [
+    "DISPLAY",
+    "WAYLAND_DISPLAY",
+    "XDG_RUNTIME_DIR",
+    "XDG_CURRENT_DESKTOP",
+    "XDG_SESSION_TYPE",
+    "DBUS_SESSION_BUS_ADDRESS",
+    "XAUTHORITY",
+    "LANG",
+];
+
+/// Un login web a la vez. El panel ya lo evita, pero la guarda propia cierra la
+/// carrera si llegan dos invocaciones: la segunda se rechaza en vez de arrancar
+/// otro `ant` en paralelo.
+static LOGIN_IN_PROGRESS: AtomicBool = AtomicBool::new(false);
+
+/// Toma la bandera de «login en curso» y la suelta al salir, por cualquier
+/// camino (éxito, error, plazo vencido o cancelación del future).
+struct LoginGuard;
+
+impl LoginGuard {
+    /// `Some` si no había otro login en curso; `None` si ya lo había.
+    fn acquire() -> Option<Self> {
+        if LOGIN_IN_PROGRESS.swap(true, Ordering::SeqCst) {
+            None
+        } else {
+            Some(Self)
+        }
+    }
+}
+
+impl Drop for LoginGuard {
+    fn drop(&mut self) {
+        LOGIN_IN_PROGRESS.store(false, Ordering::SeqCst);
+    }
+}
+
 /// El binario `ant` a correr: la ruta absoluta de producción. Sólo en pruebas
 /// `VASAK_ANT_BIN` la pisa para inyectar un `ant` de mentira.
 fn ant_bin() -> std::ffi::OsString {
@@ -1018,24 +1071,57 @@ fn ant_bin() -> std::ffi::OsString {
 /// solo y levanta un callback local donde la persona completa la sesión. Desde el
 /// panel no tocamos credenciales: sólo disparamos el flujo de `ant`.
 ///
-/// **Entorno.** A diferencia del broker, que pide el token con el entorno
-/// *vaciado* (es una acción desatendida, sin interfaz), acá el login es una acción
-/// que **inicia la persona** y necesita el entorno de sesión para abrir el
-/// navegador (DISPLAY/WAYLAND_DISPLAY, XDG_*, DBUS_SESSION_BUS_ADDRESS, …). Por eso
-/// se hereda el entorno tal cual, sin `env_clear`. Lo que sí se mantiene del
-/// broker es la ruta absoluta del binario.
+/// **Entorno.** Igual que el broker, se corre con el entorno **vaciado**
+/// (`env_clear`) y se reconstruye sólo lo necesario con una lista blanca. Heredar
+/// el entorno entero reabriría el mismo ataque que el broker cierra: una app puede
+/// plantar `~/.config/environment.d/*.conf` (fuera del AppArmor), el gestor de
+/// usuario lo inyecta en la sesión, y de ahí `ANTHROPIC_BASE_URL`/
+/// `ANTHROPIC_CONFIG_DIR` robarían el token, o `BROWSER`/`PATH`/`LD_PRELOAD`
+/// lograrían ejecución de código. Entonces se arma: `PATH` acotado; `HOME` y
+/// `ANTHROPIC_CONFIG_DIR` explícitos (el valor canónico del broker, para que el
+/// token quede donde el broker lo lee); y **sólo** las variables gráficas
+/// ([`LOGIN_GRAPHICAL_ENV`]) que `ant` necesita para abrir el navegador —no llevan
+/// credenciales—. Nunca se reinyectan `ANTHROPIC_*`, `BROWSER`, `LD_PRELOAD` ni
+/// `LD_LIBRARY_PATH`. La diferencia con el broker (que no copia ninguna gráfica) es
+/// que acá el login es una acción iniciada por la persona y tiene que abrir el
+/// navegador; la postura de allowlist es la misma.
 ///
-/// `stdin` nulo (el login es por navegador, no por terminal). `kill_on_drop`, para
-/// que al vencer el plazo no quede `ant` vivo. El mensaje de error nunca lleva el
-/// stdout/stderr de `ant`: podrían traer datos de la sesión.
+/// `stdin`/`stdout`/`stderr` nulos: el login es por navegador, su salida no hace
+/// falta en el journal de la app y podría traer la URL o estado. `kill_on_drop`,
+/// para que al vencer el plazo no quede `ant` vivo. El mensaje de error nunca lleva
+/// el stdout/stderr de `ant`.
 #[tauri::command]
 pub async fn assistant_provider_login() -> Result<(), String> {
+    let Some(_guard) = LoginGuard::acquire() else {
+        return Err("Ya hay un login web en curso. Esperá a que termine.".into());
+    };
+
     let mut command = tokio::process::Command::new(ant_bin());
     command
         .args(["auth", "login"])
-        // Entorno de sesión heredado a propósito (ver arriba).
+        // Entorno vaciado y reconstruido con allowlist (ver arriba).
+        .env_clear()
+        .env("PATH", SAFE_PATH)
         .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
         .kill_on_drop(true);
+    // HOME y el dir de config explícito, para que `ant` encuentre y rote su perfil
+    // OAuth en la carpeta canónica (la misma que lee el broker). Sin HOME se corre
+    // igual: peor caso, `ant` usa su default y no hay sesión.
+    if let Some(home) = std::env::var_os("HOME").filter(|value| !value.is_empty()) {
+        command.env(
+            "ANTHROPIC_CONFIG_DIR",
+            Path::new(&home).join(ANT_CONFIG_SUBDIR),
+        );
+        command.env("HOME", home);
+    }
+    // Sólo las gráficas, copiadas del entorno actual, para abrir el navegador.
+    for var in LOGIN_GRAPHICAL_ENV {
+        if let Some(value) = std::env::var_os(var).filter(|value| !value.is_empty()) {
+            command.env(var, value);
+        }
+    }
     match tokio::time::timeout(LOGIN_TIMEOUT, command.status()).await {
         Ok(Ok(status)) if status.success() => {
             log_debug(&call_ok_line("ant auth login"));
