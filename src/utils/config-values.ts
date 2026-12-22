@@ -1048,3 +1048,72 @@ export function writeLauncherPrefixes(
 		},
 	};
 }
+
+/**
+ * Un fragmento de texto del lanzador: un disparador y el texto al que expande.
+ *
+ * En el archivo los fragmentos son un objeto disparador → texto
+ * (`launcher.snippets`); acá se editan como una lista para poder agregar,
+ * quitar y renombrar sin pelear con las claves de un objeto.
+ */
+export interface LauncherSnippet {
+	trigger: string;
+	expansion: string;
+}
+
+export type LauncherSnippets = LauncherSnippet[];
+
+/** Sin fragmentos de fábrica: la lista arranca vacía y la llena quien quiera. */
+export const DEFAULT_LAUNCHER_SNIPPETS: LauncherSnippets = [];
+
+function launcherSnippetsSection(config: unknown): Record<string, unknown> | undefined {
+	const launcher =
+		config && typeof config === 'object'
+			? ((config as Record<string, unknown>).launcher as Record<string, unknown> | undefined)
+			: undefined;
+	return launcher && typeof launcher === 'object'
+		? (launcher.snippets as Record<string, unknown> | undefined)
+		: undefined;
+}
+
+/**
+ * Los fragmentos del archivo, leídos tolerante.
+ *
+ * Cada entrada cuyo valor es texto entra como un fragmento; las demás se
+ * saltean, igual que hace el lanzador. Se ordenan por disparador para que la
+ * lista sea estable: un objeto JSON no promete orden.
+ */
+export function readLauncherSnippets(config: unknown): LauncherSnippets {
+	const section = launcherSnippetsSection(config);
+	if (!section || typeof section !== 'object') return [];
+
+	return Object.entries(section)
+		.filter(([trigger, expansion]) => trigger.trim() !== '' && typeof expansion === 'string')
+		.map(([trigger, expansion]) => ({ trigger, expansion: expansion as string }))
+		.sort((a, b) => a.trigger.localeCompare(b.trigger));
+}
+
+/**
+ * Deja la sección `launcher.snippets` con los fragmentos elegidos.
+ *
+ * Arma el objeto disparador → texto desde la lista: saltea los de disparador
+ * vacío y, ante dos con el mismo disparador, gana el último (lo mismo que haría
+ * un objeto). Conserva el resto de `launcher` con `...previous`, como el resto
+ * de las pantallas; quien guarda debe pasar una configuración recién leída.
+ */
+export function writeLauncherSnippets(
+	config: Record<string, unknown>,
+	snippets: LauncherSnippets
+): void {
+	const launcher = (config.launcher as Record<string, unknown> | undefined) ?? {};
+	const next: Record<string, string> = {};
+	for (const { trigger, expansion } of snippets) {
+		const key = trigger.trim();
+		if (key === '') continue;
+		next[key] = expansion;
+	}
+	config.launcher = {
+		...launcher,
+		snippets: next,
+	};
+}

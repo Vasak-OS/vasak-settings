@@ -1,13 +1,16 @@
 <script lang="ts" setup>
 /**
- * Los prefijos del lanzador (`vasak-prism`).
+ * La configuración del lanzador (`vasak-prism`): prefijos y fragmentos.
  *
- * Edita la sección `launcher.prefixes` de `vasak.conf`: los seis prefijos con
- * que el lanzador decide a qué proveedor va lo escrito. El lanzador los lee de
- * las mismas claves; esta pantalla sólo los escribe.
+ * Edita dos secciones de `vasak.conf`: `launcher.prefixes` —los prefijos con que
+ * el lanzador decide a qué proveedor va lo escrito— y `launcher.snippets` —los
+ * fragmentos de texto que expanden un disparador—. El lanzador los lee de las
+ * mismas claves; esta pantalla sólo los escribe.
  *
  * Al guardar se relee la configuración y se conserva el resto (`...previous`),
  * como en el resto de las pantallas: `writeConfig` escribe el objeto tal cual.
+ * Las dos secciones se escriben sobre la misma copia recién leída, una tras
+ * otra, y cada `write` conserva el resto de `launcher`.
  *
  * La regla de que dos prefijos no choquen **no está acá**: vive en el lanzador,
  * en Rust, que es por donde pasan todos. Si dos coinciden, el lanzador usa los
@@ -18,11 +21,16 @@ import { useI18n } from '@vasakgroup/tauri-plugin-i18n';
 import { AlertMessage, EmptyState, PageHeader } from '@vasakgroup/vue-libvasak';
 import { onMounted, ref } from 'vue';
 import LauncherPrefixes from '@/components/launcher/LauncherPrefixes.vue';
+import LauncherSnippets from '@/components/launcher/LauncherSnippets.vue';
 import {
 	DEFAULT_LAUNCHER_PREFIXES,
+	DEFAULT_LAUNCHER_SNIPPETS,
 	type LauncherPrefixes as LauncherPrefixesModel,
+	type LauncherSnippets as LauncherSnippetsModel,
 	readLauncherPrefixes,
+	readLauncherSnippets,
 	writeLauncherPrefixes,
+	writeLauncherSnippets,
 } from '@/utils/config-values';
 
 const { t } = useI18n();
@@ -36,6 +44,7 @@ const successMessage = ref('');
 let successTimer: ReturnType<typeof setTimeout> | undefined;
 
 const prefixes = ref<LauncherPrefixesModel>({ ...DEFAULT_LAUNCHER_PREFIXES });
+const snippets = ref<LauncherSnippetsModel>([...DEFAULT_LAUNCHER_SNIPPETS]);
 
 onMounted(async () => {
 	try {
@@ -43,6 +52,7 @@ onMounted(async () => {
 		await configStore.value.loadConfig();
 		const vskConfig = await readConfig();
 		prefixes.value = readLauncherPrefixes(vskConfig);
+		snippets.value = readLauncherSnippets(vskConfig);
 		// Sólo con la carga hecha se habilita Aplicar: si falla, el formulario
 		// se queda con los de fábrica y escribirlos pisaría los prefijos reales.
 		loaded.value = true;
@@ -67,6 +77,7 @@ const saveConfig = async () => {
 		if (!latest) throw new Error('configuración no disponible');
 
 		writeLauncherPrefixes(latest as unknown as Record<string, unknown>, prefixes.value);
+		writeLauncherSnippets(latest as unknown as Record<string, unknown>, snippets.value);
 		await writeConfig(latest);
 
 		// El lanzador relee los prefijos en su próxima sesión: un cambio vale la
@@ -120,6 +131,7 @@ const saveConfig = async () => {
 				<AlertMessage tone="info">{{ t('views.launcher.collisionHint') }}</AlertMessage>
 
 				<LauncherPrefixes v-model="prefixes" />
+				<LauncherSnippets v-model="snippets" />
 			</template>
 		</div>
 	</div>

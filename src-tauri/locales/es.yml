@@ -1074,7 +1074,7 @@ views:
     loading: Cargando configuración...
     errorLoading: 'Error cargando la configuración del lanzador: {0}'
     errorSaving: 'Error guardando la configuración del lanzador: {0}'
-    saved: Prefijos del lanzador guardados
+    saved: Configuración del lanzador guardada
     collisionHint: >-
       Cada prefijo tiene que ser distinto. Si dos coinciden, el lanzador usa los
       de fábrica. El cambio vale la próxima vez que abrís el lanzador.
@@ -1100,6 +1100,21 @@ views:
       apps: Acota a las aplicaciones.
       files: Acota a los archivos.
       windows: Acota a las ventanas abiertas.
+    snippets:
+      title: Fragmentos de texto
+      description: >-
+        Un disparador y el texto al que expande. Con «;» y el disparador, el
+        lanzador copia el texto ya expandido.
+      placeholdersHint: >-
+        En el texto podés usar {date} por la fecha de hoy, {time} por la hora y
+        {datetime} por las dos.
+      triggerLabel: Disparador
+      triggerPlaceholder: 'disparador, p. ej. dir'
+      expansionLabel: Texto
+      expansionPlaceholder: El texto al que expande
+      add: Agregar fragmento
+      remove: Quitar
+      empty: Todavía no hay fragmentos. Agregá uno para empezar.
   startMenu:
     title: Menú de inicio
     description: Qué forma tiene el menú del escritorio y qué muestra.
