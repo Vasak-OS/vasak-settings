@@ -25,7 +25,8 @@
 use std::os::fd::{AsFd, AsRawFd, BorrowedFd};
 use std::os::unix::fs::MetadataExt;
 use std::path::Path;
-use std::process::Command;
+use std::process::{Command, Stdio};
+use std::time::Duration;
 
 use serde::Serialize;
 use vasak_assistant_protocol::{Capability, MemoryStatus, ModelInfo, ServiceStatus};
@@ -44,6 +45,11 @@ const ERROR_PREFIX: &str = "ar.net.vasak.os.Assistant.Error.";
 const UNKNOWN_METHOD: &str = "org.freedesktop.DBus.Error.UnknownMethod";
 const NAME_HAS_NO_OWNER: &str = "org.freedesktop.DBus.Error.NameHasNoOwner";
 const SERVICE_UNKNOWN: &str = "org.freedesktop.DBus.Error.ServiceUnknown";
+// El nombre con el que el *dispatch* de zbus rechaza, antes de correr el método,
+// un cuerpo cuya firma no encaja con la del método (p. ej. llamarlo con más
+// campos de los que declara). Es la cara servidor del desajuste de aridad con un
+// daemon viejo; no es un error del asistente (su método ni llegó a correr).
+const ZBUS_DISPATCH_ERROR: &str = "org.freedesktop.zbus.Error";
 // Sufijo de `ERROR_PREFIX`; no es `org.freedesktop.DBus.Error.AccessDenied`.
 const ASSISTANT_ACCESS_DENIED: &str = "AccessDenied";
 
@@ -53,6 +59,10 @@ pub const MAX_PROVIDER_KEY_BYTES: usize = 4096;
 // ── Tipos ─────────────────────────────────────────────────────────────────────
 
 /// El proveedor guardado por el servicio, sin secretos.
+///
+/// `auth_method` dice cómo se autentica el proveedor remoto: `api_key` (la clave
+/// en el llavero) u `oauth` (el login web de Claude, #75). Con un daemon viejo,
+/// que no lo informa (`GetProvider` de 4 campos), vuelve vacío.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AssistantProvider {
@@ -60,6 +70,7 @@ pub struct AssistantProvider {
     pub url: String,
     pub model: String,
     pub allow_remote: bool,
+    pub auth_method: String,
 }
 
 /// Cómo está la unidad de usuario del asistente.
@@ -325,6 +336,21 @@ pub fn validate_provider_fields<'a>(
     Ok((backend, model))
 }
 
+const KNOWN_AUTH_METHODS: [&str; 2] = ["api_key", "oauth"];
+
+/// Valida el método de autenticación del proveedor y lo devuelve recortado. Sólo
+/// los dos que entiende el servicio: `api_key` (la clave en el llavero) u `oauth`
+/// (el login web de Claude). Cualquier otra cosa —vacío incluido— es error: el
+/// panel siempre elige uno de los dos, así que al servicio nunca le llega un
+/// método ambiguo.
+pub fn validate_auth_method(auth_method: &str) -> Result<&str, String> {
+    let auth_method = auth_method.trim();
+    if !KNOWN_AUTH_METHODS.contains(&auth_method) {
+        return Err("El método de autenticación no es válido.".into());
+    }
+    Ok(auth_method)
+}
+
 /// Valida la clave del proveedor y la devuelve recortada. Ningún mensaje de
 /// error la incluye.
 pub fn validate_provider_key(key: &str) -> Result<&str, String> {
@@ -434,6 +460,38 @@ pub fn dbus_error_line(label: &str, name: Option<&str>) -> String {
 /// `UnknownMethod` (servicio viejo) o `AccessDenied` (llamador confinado).
 pub fn dbus_notice_line(label: &str, name: &str) -> String {
     format!("vasak-assistant: {label}: el servicio respondió {name}")
+}
+
+/// Un desajuste de firma con un servicio viejo: el método existe pero con otra
+/// aridad, así que se reintenta con la forma vieja. No es un error (se recupera):
+/// va como aviso, no como error.
+pub fn old_signature_line(label: &str) -> String {
+    format!("vasak-assistant: {label}: el servicio usa una firma vieja; se reintenta con la forma vieja")
+}
+
+/// El login web (`ant auth login`) salió con error. Sólo el código de salida:
+/// nunca el stdout/stderr de `ant`, que podría traer datos de la sesión.
+pub fn login_exit_line(code: Option<i32>) -> String {
+    match code {
+        Some(code) => format!("vasak-assistant: ant auth login salió con error (código {code})"),
+        None => "vasak-assistant: ant auth login terminó por una señal".into(),
+    }
+}
+
+/// No está la CLI `ant`: el login web no está disponible.
+pub fn login_missing_line() -> String {
+    "vasak-assistant: ant auth login: falta /usr/bin/ant (anthropic-cli-bin)".into()
+}
+
+/// `ant` no se pudo ejecutar por un error del SO distinto de «no está». Sólo la
+/// clase del error, nunca su texto.
+pub fn login_spawn_error_line(kind: std::io::ErrorKind) -> String {
+    format!("vasak-assistant: ant auth login no se pudo ejecutar: {kind:?}")
+}
+
+/// El login web no terminó dentro del plazo y se canceló.
+pub fn login_timeout_line() -> String {
+    "vasak-assistant: ant auth login: no terminó dentro del plazo; se canceló".into()
 }
 
 /// `verify_owner` rechazó al dueño del nombre.
@@ -546,6 +604,12 @@ fn log_result<R>(label: &str, result: &zbus5::Result<R>) {
 }
 
 fn log_failure(label: &str, error: &zbus5::Error) {
+    // Un desajuste de aridad con un daemon viejo se recupera reintentando con la
+    // forma vieja: es un aviso, no un error (como el método desconocido de abajo).
+    if is_signature_mismatch(error) {
+        log_warning(&old_signature_line(label));
+        return;
+    }
     match error_parts(error) {
         Some((name, _)) if is_notice_error(name) => log_warning(&dbus_notice_line(label, name)),
         parts => log_error(&dbus_error_line(label, parts.map(|(name, _)| name))),
@@ -560,6 +624,29 @@ fn logged(label: &str, error: zbus5::Error) -> String {
 
 fn is_unknown_method(error: &zbus5::Error) -> bool {
     error_parts(error).is_some_and(|(name, _)| name == UNKNOWN_METHOD)
+}
+
+/// Si el error es un desajuste de firma entre esta app y un servicio viejo, por
+/// haber cambiado la aridad de un método (`SetProvider`/`GetProvider` pasaron de
+/// 4 a 5 campos con `auth_method`). Cubre las dos puntas:
+///
+/// * **al enviar** (`SetProvider`): el dispatch del daemon viejo rechaza el cuerpo
+///   de más campos antes de correr el método, con un `MethodError` de nombre
+///   [`ZBUS_DISPATCH_ERROR`];
+/// * **al recibir** (`GetProvider`): la respuesta de menos campos del daemon viejo
+///   no entra en la tupla nueva al deserializarla acá, y zbus da un
+///   `SignatureMismatch` local (no un `MethodError`).
+///
+/// En ambos casos el método existe: sólo cambió su aridad, así que al toparlo se
+/// reintenta con la forma vieja. Es preciso a propósito: no traga los errores
+/// propios del daemon (que llevan el prefijo `ar.net.vasak.os.Assistant.Error.`)
+/// ni el método desconocido.
+fn is_signature_mismatch(error: &zbus5::Error) -> bool {
+    match error {
+        zbus5::Error::MethodError(name, _, _) => name.as_str() == ZBUS_DISPATCH_ERROR,
+        zbus5::Error::Variant(zbus5::zvariant::Error::SignatureMismatch(_, _)) => true,
+        _ => false,
+    }
 }
 
 async fn session() -> Result<Connection, String> {
@@ -732,6 +819,19 @@ pub async fn assistant_has_provider_key(url: String) -> Result<Option<bool>, Str
     }
 }
 
+/// Si hay una sesión de login web (OAuth de Claude) activa. Espejo de
+/// `assistant_has_provider_key`, pero sin dirección: la sesión no es por
+/// proveedor. `None` si el servicio instalado todavía no tiene
+/// `HasProviderSession`.
+#[tauri::command]
+pub async fn assistant_has_provider_session() -> Result<Option<bool>, String> {
+    match assistant_call::<_, bool>("HasProviderSession", None, &()).await? {
+        Ok(has) => Ok(Some(has)),
+        Err(e) if is_unknown_method(&e) => Ok(None),
+        Err(e) => Err(describe(&e)),
+    }
+}
+
 /// Guarda la clave en el llavero, a través del servicio. La clave no va a
 /// ningún log ni mensaje: del error del servicio sólo se usa el nombre.
 #[tauri::command]
@@ -753,45 +853,100 @@ pub async fn set_assistant_provider_key(url: String, key: String) -> Result<(), 
 const PROVIDER_UNSUPPORTED: &str =
     "El servicio instalado no permite elegir el proveedor: actualizá vasak-assistant.";
 
+/// El error de `SetProvider` en palabras para la ventana, sea cual sea la aridad
+/// de la llamada que falló.
+fn set_provider_error_message(error: &zbus5::Error) -> String {
+    match error_parts(error) {
+        Some((name, _)) => describe_set_provider_error(name),
+        None => "No se pudo hablar con el asistente para guardar el proveedor.".into(),
+    }
+}
+
 /// Guarda el proveedor en el servicio (`provider.json`). Cadena vacía: el campo
 /// se omite. El servicio valida; acá sólo se descarta lo que no podría ser una
 /// dirección.
+///
+/// `auth_method` (`api_key` u `oauth`) se envía como 5º campo. Un daemon viejo
+/// expone `SetProvider` con 4 campos y rechaza el cuerpo de 5 por firma
+/// ([`is_signature_mismatch`]): ahí se **reintenta con 4 campos** (el
+/// comportamiento viejo, sin `auth_method`). No se pierde nada: ese daemon maneja
+/// el `auth_method` por su cuenta —conserva el login web si ya estaba y vuelve a
+/// `api_key` al cambiar de backend—, así que degradar a 4 campos deja al servicio
+/// decidir, en vez de romper (decisión 2: no disponible, nunca roto).
 #[tauri::command]
 pub async fn set_assistant_provider(
     backend: String,
     url: String,
     model: String,
     allow_remote: bool,
+    auth_method: String,
 ) -> Result<(), String> {
     let (backend, model) = validate_provider_fields(&backend, &model)?;
+    let auth_method = validate_auth_method(&auth_method)?;
     let url = url.trim();
     let url = if url.is_empty() {
         url
     } else {
         validate_provider_url(url)?
     };
-    let body = (backend, url, model, allow_remote);
     let label_url = (!url.is_empty()).then_some(url);
+
+    // Primero con la firma nueva de 5 campos.
+    let body = (backend, url, model, allow_remote, auth_method);
+    match assistant_call::<_, ()>("SetProvider", label_url, &body).await? {
+        Ok(()) => return Ok(()),
+        Err(e) if is_unknown_method(&e) => return Err(PROVIDER_UNSUPPORTED.into()),
+        // Daemon viejo: `SetProvider` existe, pero con 4 campos. Se reintenta sin
+        // `auth_method`; cae al camino de abajo.
+        Err(e) if is_signature_mismatch(&e) => {}
+        Err(e) => return Err(set_provider_error_message(&e)),
+    }
+
+    // Reintento con la firma vieja de 4 campos.
+    let body = (backend, url, model, allow_remote);
     match assistant_call::<_, ()>("SetProvider", label_url, &body).await? {
         Ok(()) => Ok(()),
         Err(e) if is_unknown_method(&e) => Err(PROVIDER_UNSUPPORTED.into()),
-        Err(e) => Err(match error_parts(&e) {
-            Some((name, _)) => describe_set_provider_error(name),
-            None => "No se pudo hablar con el asistente para guardar el proveedor.".into(),
-        }),
+        Err(e) => Err(set_provider_error_message(&e)),
     }
 }
 
 /// El proveedor guardado, tal cual está en `provider.json` (cadenas vacías si
 /// faltan). `None` si el servicio instalado todavía no tiene `GetProvider`.
+///
+/// Se lee primero la 5-tupla nueva (con `auth_method`). Un daemon viejo responde
+/// la 4-tupla vieja, que no entra en la nueva al deserializar y da un desajuste de
+/// firma ([`is_signature_mismatch`]): ahí se **reintenta leyendo 4 campos** y
+/// `auth_method` queda vacío (ese daemon no lo informa).
 #[tauri::command]
 pub async fn get_assistant_provider() -> Result<Option<AssistantProvider>, String> {
+    // Primero la 5-tupla nueva.
+    match assistant_call::<_, (String, String, String, bool, String)>("GetProvider", None, &())
+        .await?
+    {
+        Ok((backend, url, model, allow_remote, auth_method)) => {
+            return Ok(Some(AssistantProvider {
+                backend,
+                url,
+                model,
+                allow_remote,
+                auth_method,
+            }))
+        }
+        Err(e) if is_unknown_method(&e) => return Ok(None),
+        // Daemon viejo: responde 4 campos. Cae al reintento de abajo.
+        Err(e) if is_signature_mismatch(&e) => {}
+        Err(e) => return Err(describe(&e)),
+    }
+
+    // Reintento leyendo la 4-tupla vieja; `auth_method` vuelve vacío.
     match assistant_call::<_, (String, String, String, bool)>("GetProvider", None, &()).await? {
         Ok((backend, url, model, allow_remote)) => Ok(Some(AssistantProvider {
             backend,
             url,
             model,
             allow_remote,
+            auth_method: String::new(),
         })),
         Err(e) if is_unknown_method(&e) => Ok(None),
         Err(e) => Err(describe(&e)),
@@ -828,6 +983,80 @@ pub async fn clear_assistant_memory() -> Result<(), String> {
         Ok(()) => Ok(()),
         Err(e) if is_unknown_method(&e) => Err(MEMORY_UNSUPPORTED.into()),
         Err(e) => Err(describe(&e)),
+    }
+}
+
+// ── Login web (OAuth de Claude) ─────────────────────────────────────────────────
+
+/// La ruta absoluta del binario `ant`, donde lo instala el paquete
+/// `anthropic-cli-bin`. Absoluta a propósito: no se resuelve por PATH, que una app
+/// confinada podría torcer plantando un `ant` propio antes en el PATH de la sesión
+/// (el mismo criterio que el broker en `vasak-assistant`).
+const ANT_BIN: &str = "/usr/bin/ant";
+
+/// Sólo en pruebas: pisa el binario `ant` para inyectar uno de mentira. En
+/// release ni se lee, así que la ruta absoluta es la única posible.
+#[cfg(test)]
+const ANT_BIN_ENV: &str = "VASAK_ANT_BIN";
+
+/// Cuánto se espera a que termine el login web antes de abandonarlo. El flujo es
+/// interactivo (la persona abre el navegador y completa el login), así que el
+/// plazo es largo; al vencer se mata el proceso.
+const LOGIN_TIMEOUT: Duration = Duration::from_secs(300);
+
+/// El binario `ant` a correr: la ruta absoluta de producción. Sólo en pruebas
+/// `VASAK_ANT_BIN` la pisa para inyectar un `ant` de mentira.
+fn ant_bin() -> std::ffi::OsString {
+    #[cfg(test)]
+    if let Some(bin) = std::env::var_os(ANT_BIN_ENV).filter(|value| !value.is_empty()) {
+        return bin;
+    }
+    ANT_BIN.into()
+}
+
+/// Lanza el login web de Claude: corre `ant auth login`, que abre el navegador
+/// solo y levanta un callback local donde la persona completa la sesión. Desde el
+/// panel no tocamos credenciales: sólo disparamos el flujo de `ant`.
+///
+/// **Entorno.** A diferencia del broker, que pide el token con el entorno
+/// *vaciado* (es una acción desatendida, sin interfaz), acá el login es una acción
+/// que **inicia la persona** y necesita el entorno de sesión para abrir el
+/// navegador (DISPLAY/WAYLAND_DISPLAY, XDG_*, DBUS_SESSION_BUS_ADDRESS, …). Por eso
+/// se hereda el entorno tal cual, sin `env_clear`. Lo que sí se mantiene del
+/// broker es la ruta absoluta del binario.
+///
+/// `stdin` nulo (el login es por navegador, no por terminal). `kill_on_drop`, para
+/// que al vencer el plazo no quede `ant` vivo. El mensaje de error nunca lleva el
+/// stdout/stderr de `ant`: podrían traer datos de la sesión.
+#[tauri::command]
+pub async fn assistant_provider_login() -> Result<(), String> {
+    let mut command = tokio::process::Command::new(ant_bin());
+    command
+        .args(["auth", "login"])
+        // Entorno de sesión heredado a propósito (ver arriba).
+        .stdin(Stdio::null())
+        .kill_on_drop(true);
+    match tokio::time::timeout(LOGIN_TIMEOUT, command.status()).await {
+        Ok(Ok(status)) if status.success() => {
+            log_debug(&call_ok_line("ant auth login"));
+            Ok(())
+        }
+        Ok(Ok(status)) => {
+            log_error(&login_exit_line(status.code()));
+            Err("El login web no se completó.".into())
+        }
+        Ok(Err(e)) if e.kind() == std::io::ErrorKind::NotFound => {
+            log_warning(&login_missing_line());
+            Err("El login web no está disponible: falta la CLI de Claude (ant).".into())
+        }
+        Ok(Err(e)) => {
+            log_error(&login_spawn_error_line(e.kind()));
+            Err("No se pudo iniciar el login web.".into())
+        }
+        Err(_) => {
+            log_warning(&login_timeout_line());
+            Err("El login web tardó demasiado y se canceló.".into())
+        }
     }
 }
 
@@ -1477,6 +1706,7 @@ mod tests {
             "ftp://api.ejemplo.com".into(),
             "gpt-x".into(),
             true,
+            "api_key".into(),
         ))
         .unwrap_err();
         assert_eq!(
@@ -1547,6 +1777,7 @@ mod tests {
                 "https://api.ejemplo.com/v1".into(),
                 model.into(),
                 true,
+                "api_key".into(),
             ))
             .unwrap_err()
         };
@@ -2004,7 +2235,7 @@ mod tests {
             ));
             // El proveedor se guarda y se lee por el mismo canal verificado.
             assert!(rechazado(
-                &set_assistant_provider("openai".into(), url, "gpt-x".into(), true)
+                &set_assistant_provider("openai".into(), url, "gpt-x".into(), true, "oauth".into())
                     .await
                     .unwrap_err()
             ));
