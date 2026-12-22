@@ -189,6 +189,8 @@
     "allow-assistant-models",
     "allow-assistant-has-provider-key",
     "allow-set-assistant-provider-key",
+    "allow-set-assistant-provider",
+    "allow-get-assistant-provider",
     "allow-assistant-memory-status",
     "allow-set-assistant-memory-enabled",
     "allow-clear-assistant-memory",
