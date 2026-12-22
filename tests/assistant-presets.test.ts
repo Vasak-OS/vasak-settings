@@ -10,6 +10,7 @@ import { describe, expect, test } from 'bun:test';
 import { validateModelDraft } from '../src/utils/assistant-config';
 import {
 	ASSISTANT_PRESETS,
+	GENERIC_PRESET_ICON,
 	presetForUrl,
 	presetToDraft,
 	selectablePresets,
@@ -78,6 +79,29 @@ describe('el catálogo de presets', () => {
 		expect(ids).not.toContain('anthropic');
 		expect(ids).toContain('ollama');
 		expect(ids).toHaveLength(ASSISTANT_PRESETS.filter((p) => p.enabled).length);
+	});
+});
+
+describe('los iconos de los presets', () => {
+	test('cada preset trae su tipo de icono y uno de nombre', () => {
+		for (const p of ASSISTANT_PRESETS) {
+			expect(['icon', 'symbol']).toContain(p.iconType);
+			expect(p.icon.trim()).not.toBe('');
+		}
+	});
+
+	test('Ollama, OpenAI, Gemini, NVIDIA y Anthropic usan el icono de su marca en el tema', () => {
+		expect(preset('ollama').icon).toBe('ollama');
+		expect(preset('openai').icon).toBe('openai');
+		expect(preset('gemini').icon).toBe('gemini');
+		expect(preset('nvidia').icon).toBe('nvidia');
+		expect(preset('anthropic').icon).toBe('claude');
+	});
+
+	test('Groq y OpenRouter, sin icono propio en el tema, usan el genérico de servidor', () => {
+		expect(GENERIC_PRESET_ICON).toBe('network-server');
+		expect(preset('groq').icon).toBe(GENERIC_PRESET_ICON);
+		expect(preset('openrouter').icon).toBe(GENERIC_PRESET_ICON);
 	});
 });
 

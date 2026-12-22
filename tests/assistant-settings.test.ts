@@ -24,6 +24,7 @@ const MESSAGES: AssistantMessages = {
 	saved: () => 'guardado',
 	errorSaving: (reason) => `no se guardó: ${reason}`,
 	errorService: (reason) => `servicio: ${reason}`,
+	keyKept: () => 'la clave quedó guardada',
 	invalidName: () => 'nombre inválido',
 	emptyKey: () => 'falta la clave',
 	errorMemory: (reason) => `memoria: ${reason}`,
@@ -57,6 +58,15 @@ function fake(
 ): Fake {
 	let file = initial;
 	let memory = MEMORY;
+	// El demonio guarda su propio proveedor: arranca con lo que diga el archivo
+	// (como si `provider.json` lo espejara) y `setProvider` lo cambia.
+	const section = (initial.assistant ?? {}) as Record<string, unknown>;
+	let provider: AssistantProvider = {
+		backend: typeof section.backend === 'string' ? section.backend : 'ollama',
+		url: typeof section.url === 'string' ? section.url : 'http://127.0.0.1:11434',
+		model: typeof section.model === 'string' ? section.model : '',
+		allowRemote: section.allow_remote === true,
+	};
 	const log: string[] = [];
 	const deps: AssistantDeps = {
 		read: async () => {
@@ -100,11 +110,12 @@ function fake(
 		},
 		setProvider: async (backend, url, model, allowRemote) => {
 			log.push(`setProvider:${backend}|${url}|${model}|${allowRemote}`);
+			provider = { backend, url, model, allowRemote };
 		},
-		// Por omisión es un demonio viejo, sin `GetProvider`.
+		// Por omisión es un demonio al día; el viejo se prueba con `getProvider: null`.
 		getProvider: async () => {
 			log.push('getProvider');
-			return null;
+			return provider;
 		},
 		memoryStatus: async () => {
 			log.push('memoryStatus');
@@ -350,7 +361,7 @@ describe('useAssistantSettings: saveModel', () => {
 		expect(s.restartPending.value).toBe(false);
 	});
 
-	test('si el reinicio confirmado falla, el error es de guardado y no hay aviso de éxito', async () => {
+	test('si el reinicio confirmado falla, el error es del servicio y no hay aviso de éxito', async () => {
 		const f = fake({}, ACTIVE, {
 			restart: async () => {
 				throw new Error('no reinicia');
@@ -360,8 +371,9 @@ describe('useAssistantSettings: saveModel', () => {
 		await s.refresh();
 		await s.saveModel();
 		await s.confirmRestart();
-		expect(s.error.value).toContain('no se guardó');
+		expect(s.error.value).toContain('servicio:');
 		expect(s.error.value).toContain('no reinicia');
+		expect(s.error.value).not.toContain('no se guardó');
 		expect(s.successMessage.value).toBe('');
 		expect(s.busy.value).toBe(false);
 	});
@@ -519,6 +531,83 @@ describe('useAssistantSettings: selectPreset', () => {
 	});
 });
 
+describe('useAssistantSettings: demonio viejo o sin lectura del proveedor', () => {
+	test('selectPreset sale antes de guardar la clave: nada se guarda si no hay dónde poner el proveedor', async () => {
+		const f = fake({}, ACTIVE, { getProvider: async () => null });
+		const s = useAssistantSettings(MESSAGES, f.deps);
+		await s.refresh();
+		f.log.length = 0;
+		await s.selectPreset(preset('groq'), 'gsk-clave');
+		expect(f.log).toEqual([]);
+		expect(s.keyDraft.value).toBe('');
+		expect(s.confirmingRestart.value).toBe(false);
+	});
+
+	test('si setProvider falla con una clave recién guardada, el error avisa que la clave quedó', async () => {
+		const f = fake({}, ACTIVE, {
+			setProvider: async () => {
+				throw 'rechazado';
+			},
+		});
+		const s = useAssistantSettings(MESSAGES, f.deps);
+		await s.refresh();
+		await s.selectPreset(preset('groq'), 'gsk-clave');
+		expect(f.log.some((c) => c.startsWith('setKey:'))).toBe(true);
+		expect(s.error.value).toContain('rechazado');
+		expect(s.error.value).toContain('la clave quedó guardada');
+		expect(s.modelPending.value).toBe(false);
+		expect(s.restartPending.value).toBe(false);
+		expect(s.confirmingRestart.value).toBe(false);
+	});
+
+	test('si setProvider falla sin clave nueva no se menciona la clave', async () => {
+		const f = fake({}, ACTIVE, {
+			hasKey: async () => true,
+			setProvider: async () => {
+				throw 'rechazado';
+			},
+		});
+		const s = useAssistantSettings(MESSAGES, f.deps);
+		await s.refresh();
+		await s.selectPreset(preset('groq'));
+		expect(s.error.value).toContain('rechazado');
+		expect(s.error.value).not.toContain('la clave quedó guardada');
+	});
+
+	test('saveKey no guarda contra una URL obsoleta cuando no hay lectura válida del proveedor', async () => {
+		for (const getProvider of [
+			async () => null,
+			async () => {
+				throw new Error('bus caído');
+			},
+		]) {
+			const f = fake(
+				{ assistant: { backend: 'openai', url: 'https://api.ejemplo.com/v1' } },
+				ACTIVE,
+				{
+					getProvider,
+				}
+			);
+			const s = useAssistantSettings(MESSAGES, f.deps);
+			await s.refresh();
+			f.log.length = 0;
+			s.keyDraft.value = 'sk-clave';
+			await s.saveKey();
+			expect(f.log.some((c) => c.startsWith('setKey:'))).toBe(false);
+		}
+	});
+
+	test('con un proveedor válido saveKey sí guarda la clave contra la URL guardada', async () => {
+		const f = fake({ assistant: { backend: 'openai', url: 'https://api.ejemplo.com/v1' } }, ACTIVE);
+		const s = useAssistantSettings(MESSAGES, f.deps);
+		await s.refresh();
+		f.log.length = 0;
+		s.keyDraft.value = 'sk-clave';
+		await s.saveKey();
+		expect(f.log).toContain('setKey:https://api.ejemplo.com/v1');
+	});
+});
+
 describe('useAssistantSettings: confirmación del reinicio', () => {
 	test('cancelar cierra el diálogo pero deja el cambio guardado y pendiente', async () => {
 		const f = fake({}, ACTIVE);
@@ -555,13 +644,59 @@ describe('useAssistantSettings: confirmación del reinicio', () => {
 });
 
 describe('useAssistantSettings: proveedor guardado en el demonio', () => {
-	test('con un demonio viejo (GetProvider null) lo guardado sale de vasak.conf y no rompe', async () => {
-		const f = fake({ assistant: { backend: 'openai', url: 'https://api.ejemplo.com/v1' } }, ACTIVE);
+	test('con un demonio viejo (GetProvider null) vasak.conf deja de valer como selección y vuelve lo por omisión', async () => {
+		const f = fake(
+			{ assistant: { backend: 'openai', url: 'https://api.ejemplo.com/v1' } },
+			ACTIVE,
+			{
+				getProvider: async () => null,
+			}
+		);
 		const s = useAssistantSettings(MESSAGES, f.deps);
 		await s.refresh();
 		expect(s.provider.value).toBeNull();
 		expect(s.providerErrors.value).toEqual([]);
-		expect(s.config.value.url).toBe('https://api.ejemplo.com/v1');
+		expect(s.config.value.backend).toBe('ollama');
+		expect(s.config.value.url).toBe('http://127.0.0.1:11434');
+		expect(s.config.value.model).toBe('');
+		expect(s.config.value.allowRemote).toBe(false);
+		expect(s.draft.value).toEqual({
+			backend: 'ollama',
+			url: 'http://127.0.0.1:11434',
+			model: '',
+			remote: false,
+		});
+		expect(s.modelChoice.value).toBe('');
+		expect(s.error.value).toBe('');
+	});
+
+	test('si GetProvider falla también se descarta lo de vasak.conf', async () => {
+		const f = fake(
+			{ assistant: { backend: 'openai', url: 'https://api.ejemplo.com/v1' } },
+			ACTIVE,
+			{
+				getProvider: async () => {
+					throw new Error('bus caído');
+				},
+			}
+		);
+		const s = useAssistantSettings(MESSAGES, f.deps);
+		await s.refresh();
+		expect(s.provider.value).toBeUndefined();
+		expect(s.config.value.url).toBe('http://127.0.0.1:11434');
+		expect(s.draft.value.backend).toBe('ollama');
+	});
+
+	test('Anthropic guardado en el demonio se lee tal cual, sin pisarlo por Ollama', async () => {
+		const f = fake({}, ACTIVE, {
+			getProvider: async () =>
+				stored({ backend: 'anthropic', url: 'https://api.anthropic.com/v1', model: 'claude-x' }),
+		});
+		const s = useAssistantSettings(MESSAGES, f.deps);
+		await s.refresh();
+		expect(s.config.value.backend).toBe('anthropic');
+		expect(s.draft.value.backend).toBe('anthropic');
+		expect(s.config.value.url).toBe('https://api.anthropic.com/v1');
 	});
 
 	test('lo guardado en el demonio pisa lo que dice vasak.conf', async () => {

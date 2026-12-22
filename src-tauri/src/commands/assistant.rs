@@ -1485,6 +1485,78 @@ mod tests {
         );
     }
 
+    // ── Campos de SetProvider ─────────────────────────────────────────────────
+
+    #[test]
+    fn el_backend_del_proveedor_es_uno_conocido_o_vacio() {
+        for backend in ["ollama", "openai", "anthropic", "", "  openai  "] {
+            assert!(validate_provider_fields(backend, "m").is_ok(), "{backend}");
+        }
+        for backend in ["gemini", "OpenAI", "open ai", "openai\u{0}", "../openai"] {
+            let err = validate_provider_fields(backend, "m").unwrap_err();
+            assert_eq!(err, "El tipo de proveedor no es válido.", "{backend}");
+        }
+    }
+
+    #[test]
+    fn los_campos_validos_se_devuelven_recortados() {
+        assert_eq!(
+            validate_provider_fields("  openai ", "  gpt-4o-mini  ").unwrap(),
+            ("openai", "gpt-4o-mini")
+        );
+        // Vacío vale: el campo se omite y decide el servicio.
+        assert_eq!(validate_provider_fields("", "").unwrap(), ("", ""));
+    }
+
+    #[test]
+    fn el_modelo_tiene_un_tope_de_bytes() {
+        let justo = "m".repeat(MAX_PROVIDER_MODEL_BYTES);
+        assert!(validate_provider_fields("openai", &justo).is_ok());
+        let largo = "m".repeat(MAX_PROVIDER_MODEL_BYTES + 1);
+        let err = validate_provider_fields("openai", &largo).unwrap_err();
+        assert!(err.contains(&MAX_PROVIDER_MODEL_BYTES.to_string()), "{err}");
+        // El tope es en bytes, no en caracteres.
+        let multibyte = "ñ".repeat(MAX_PROVIDER_MODEL_BYTES / 2 + 1);
+        assert!(validate_provider_fields("openai", &multibyte).is_err());
+    }
+
+    #[test]
+    fn el_modelo_no_admite_caracteres_de_control() {
+        for model in ["gpt\n4", "gpt\t4", "gpt\u{0}4", "gpt\u{7f}4", "gpt\u{85}4"] {
+            let err = validate_provider_fields("openai", model).unwrap_err();
+            assert_eq!(
+                err, "El nombre del modelo tiene caracteres no válidos.",
+                "{model:?}"
+            );
+        }
+        // Los separadores de los ids reales sí valen.
+        for model in [
+            "meta/llama-3.1-8b-instruct",
+            "llama-3.3-70b:free",
+            "gemini-2.5-flash",
+        ] {
+            assert!(validate_provider_fields("openai", model).is_ok(), "{model}");
+        }
+    }
+
+    #[test]
+    fn un_backend_o_modelo_invalidos_se_descartan_antes_de_hablar_con_el_servicio() {
+        let sin_bus = |backend: &str, model: &str| {
+            tauri::async_runtime::block_on(set_assistant_provider(
+                backend.into(),
+                "https://api.ejemplo.com/v1".into(),
+                model.into(),
+                true,
+            ))
+            .unwrap_err()
+        };
+        assert_eq!(sin_bus("gemini", "m"), "El tipo de proveedor no es válido.");
+        assert_eq!(
+            sin_bus("openai", "a\nb"),
+            "El nombre del modelo tiene caracteres no válidos."
+        );
+    }
+
     // ── Memoria ───────────────────────────────────────────────────────────────
 
     fn memoria() -> AssistantMemoryStatus {

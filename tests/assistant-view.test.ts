@@ -67,6 +67,8 @@ async function mountView(opts: {
 	/** Hace que `list_permissions` se rechace con este motivo. */
 	decisionsError?: string;
 	capabilities?: { domain: string; available: boolean; reason: string }[];
+	/** El proveedor del demonio; por omisión lo que diga `config.assistant`. `null`: demonio viejo. */
+	provider?: { backend: string; url: string; model: string; allowRemote: boolean } | null;
 }) {
 	backend = fakeBackend(opts.config ?? {});
 	backend.handlers.assistant_unit_state = () => opts.unit ?? ACTIVE;
@@ -96,6 +98,16 @@ async function mountView(opts: {
 	backend.handlers.set_permission = (args) => {
 		if (opts.setPermissionError) throw new Error(opts.setPermissionError);
 		decisions[String(args?.resourceId)] = args?.allowed ? 'allowed' : 'denied';
+	};
+	backend.handlers.get_assistant_provider = () => {
+		if (opts.provider !== undefined) return opts.provider;
+		const saved = (opts.config?.assistant ?? {}) as Record<string, unknown>;
+		return {
+			backend: typeof saved.backend === 'string' ? saved.backend : 'ollama',
+			url: typeof saved.url === 'string' ? saved.url : 'http://127.0.0.1:11434',
+			model: typeof saved.model === 'string' ? saved.model : '',
+			allowRemote: saved.allow_remote === true,
+		};
 	};
 	backend.handlers.assistant_models = () => ['llama3'];
 	backend.handlers.assistant_has_provider_key = () => false;
@@ -630,5 +642,73 @@ describe('la memoria del asistente en la pantalla', () => {
 		await flushPromises();
 		expect(clearCalls()).toHaveLength(1);
 		expect(dialog()).toBeNull();
+	});
+});
+
+describe('la pantalla del asistente: tarjetas de proveedor', () => {
+	const GROQ = {
+		backend: 'openai',
+		url: 'https://api.groq.com/openai/v1',
+		model: 'llama-3.3-70b-versatile',
+		allowRemote: true,
+	};
+	const card = (wrapper: VueWrapper, label: string) => {
+		const found = wrapper.findAll('button').find((candidate) => candidate.text().includes(label));
+		if (!found) throw new Error(`no está la tarjeta ${label}`);
+		return found;
+	};
+	const says = (wrapper: { text: () => string }, key: string) =>
+		textsOf(key).some((text) => wrapper.text().includes(text));
+
+	test('con un demonio viejo (sin GetProvider) las tarjetas quedan deshabilitadas', async () => {
+		const wrapper = await mountView({ provider: null });
+		expect(card(wrapper, 'Groq').attributes('disabled')).toBeDefined();
+		expect(card(wrapper, 'Ollama').attributes('disabled')).toBeDefined();
+	});
+
+	test('con el demonio al día las tarjetas de los proveedores habilitados se pueden tocar', async () => {
+		const wrapper = await mountView({ provider: GROQ });
+		expect(card(wrapper, 'Groq').attributes('disabled')).toBeUndefined();
+		expect(card(wrapper, 'Anthropic').attributes('disabled')).toBeDefined();
+	});
+
+	test('el proveedor guardado figura «En uso» mientras no haya un cambio pendiente', async () => {
+		const wrapper = await mountView({ provider: GROQ });
+		expect(says(card(wrapper, 'Groq'), 'views.assistant.provider.current')).toBe(true);
+		expect(says(card(wrapper, 'Ollama'), 'views.assistant.provider.current')).toBe(false);
+	});
+
+	test('tras guardar otro proveedor la nueva tarjeta dice «pendiente de reinicio» y la vieja deja de estar en uso', async () => {
+		const wrapper = await mountView({ provider: GROQ });
+		let saved = GROQ;
+		backend.handlers.set_assistant_provider = (args) => {
+			saved = {
+				backend: String(args?.backend),
+				url: String(args?.url),
+				model: String(args?.model),
+				allowRemote: args?.allowRemote === true,
+			};
+		};
+		backend.handlers.get_assistant_provider = () => saved;
+		await card(wrapper, 'Ollama').trigger('click');
+		const apply = wrapper
+			.findAll('button')
+			.find((b) => textsOf('views.assistant.provider.apply').includes(b.text().trim()));
+		if (!apply) throw new Error('no está «Usar este proveedor»');
+		await apply.trigger('click');
+		await flushPromises();
+		expect(says(card(wrapper, 'Ollama'), 'views.assistant.provider.savedPending')).toBe(true);
+		expect(says(card(wrapper, 'Ollama'), 'views.assistant.provider.current')).toBe(false);
+		expect(says(card(wrapper, 'Groq'), 'views.assistant.provider.current')).toBe(false);
+	});
+
+	test('Anthropic no aparece entre los proveedores de «Avanzado»', async () => {
+		const wrapper = await mountView({ provider: GROQ });
+		const control = wrapper
+			.findAllComponents({ name: 'SegmentedControl' })
+			.find((candidate) => JSON.stringify(candidate.props('options')).includes('Ollama'));
+		const options = JSON.stringify(control?.props('options') ?? null);
+		expect(options).toContain('OpenAI');
+		expect(options).not.toContain('Anthropic');
 	});
 });
