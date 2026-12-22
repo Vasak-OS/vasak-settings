@@ -33,8 +33,22 @@ export interface AssistantPreset {
 /** El icono genérico de «proveedor» cuando el tema no tiene el del preset. */
 export const GENERIC_PRESET_ICON = 'network-server';
 
+/** Lo que cada preset declara; el resto sale de {@link preset}. */
+type PresetSpec = Pick<AssistantPreset, 'id' | 'label' | 'url' | 'model' | 'icon'> &
+	Partial<AssistantPreset>;
+
+/** Los valores de un proveedor de nube compatible con OpenAI y con clave. */
+const preset = (spec: PresetSpec): AssistantPreset => ({
+	backend: 'openai',
+	auth: 'key',
+	allowRemote: true,
+	enabled: true,
+	iconType: 'icon',
+	...spec,
+});
+
 export const ASSISTANT_PRESETS: readonly AssistantPreset[] = [
-	{
+	preset({
 		id: 'ollama',
 		label: 'Ollama (local)',
 		backend: 'ollama',
@@ -42,83 +56,54 @@ export const ASSISTANT_PRESETS: readonly AssistantPreset[] = [
 		model: '',
 		auth: 'none',
 		allowRemote: false,
-		enabled: true,
 		icon: 'ollama',
-		iconType: 'icon',
-	},
-	{
+	}),
+	preset({
 		id: 'openai',
 		label: 'OpenAI',
-		backend: 'openai',
 		url: 'https://api.openai.com/v1',
 		model: 'gpt-4o-mini',
-		auth: 'key',
-		allowRemote: true,
-		enabled: true,
 		icon: 'openai',
-		iconType: 'icon',
-	},
-	{
+	}),
+	preset({
 		id: 'gemini',
 		label: 'Google Gemini',
-		backend: 'openai',
 		url: 'https://generativelanguage.googleapis.com/v1beta/openai/',
 		model: 'gemini-2.5-flash',
-		auth: 'key',
-		allowRemote: true,
-		enabled: true,
 		icon: 'gemini',
-		iconType: 'icon',
-	},
-	{
+	}),
+	preset({
 		id: 'groq',
 		label: 'Groq',
-		backend: 'openai',
 		url: 'https://api.groq.com/openai/v1',
 		model: 'llama-3.3-70b-versatile',
-		auth: 'key',
-		allowRemote: true,
-		enabled: true,
 		icon: GENERIC_PRESET_ICON,
-		iconType: 'icon',
-	},
-	{
+	}),
+	preset({
 		id: 'nvidia',
 		label: 'NVIDIA NIM',
-		backend: 'openai',
 		url: 'https://integrate.api.nvidia.com/v1',
 		model: 'meta/llama-3.1-8b-instruct',
-		auth: 'key',
-		allowRemote: true,
-		enabled: true,
 		icon: 'nvidia',
-		iconType: 'icon',
-	},
-	{
+	}),
+	preset({
 		id: 'openrouter',
 		label: 'OpenRouter',
-		backend: 'openai',
 		url: 'https://openrouter.ai/api/v1',
 		model: 'meta-llama/llama-3.3-70b-instruct:free',
-		auth: 'key',
-		allowRemote: true,
-		enabled: true,
 		icon: GENERIC_PRESET_ICON,
-		iconType: 'icon',
-	},
-	{
-		// Depende del inicio de sesión de Anthropic (vasak-assistant#76).
+	}),
+	// Depende del inicio de sesión de Anthropic (vasak-assistant#76).
+	preset({
 		id: 'anthropic',
 		label: 'Anthropic',
 		backend: 'anthropic',
 		url: 'https://api.anthropic.com/v1',
 		model: '',
 		auth: 'oauth',
-		allowRemote: true,
 		enabled: false,
 		icon: 'claude',
-		iconType: 'icon',
-	},
+	}),
 ];
 
 /** El borrador de guardado de un preset; `model` pisa la sugerencia si ya se eligió uno. */
