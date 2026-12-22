@@ -1526,24 +1526,100 @@ describe('useAssistantSettings: método de autenticación al guardar', () => {
 		expect(f.authMethods).toEqual(['oauth', 'api_key']);
 	});
 
-	test('selectModel conserva el método del backend guardado', async () => {
-		const f = fake(
-			{
-				assistant: {
-					backend: 'anthropic',
-					url: 'https://api.anthropic.com/v1',
-					model: 'claude-viejo',
-					allow_remote: true,
-				},
-			},
-			ACTIVE,
-			{ models: async () => ['claude-viejo', 'claude-nuevo'] }
-		);
+	const ANTHROPIC_FILE = {
+		assistant: {
+			backend: 'anthropic',
+			url: 'https://api.anthropic.com/v1',
+			model: 'claude-viejo',
+			allow_remote: true,
+		},
+	};
+	const anthropicStored = (authMethod: string): AssistantProvider => ({
+		backend: 'anthropic',
+		url: 'https://api.anthropic.com/v1',
+		model: 'claude-viejo',
+		allowRemote: true,
+		authMethod,
+	});
+	const withStored = (authMethod: string) =>
+		fake(ANTHROPIC_FILE, ACTIVE, {
+			getProvider: async () => anthropicStored(authMethod),
+			models: async () => ['claude-viejo', 'claude-nuevo'],
+		});
+
+	test('selectModel conserva oauth si Anthropic estaba guardado con oauth', async () => {
+		const f = withStored('oauth');
 		const s = useAssistantSettings(MESSAGES, f.deps);
 		await s.refresh();
 		s.modelChoice.value = 'claude-nuevo';
 		await s.selectModel();
 		expect(f.authMethods).toEqual(['oauth']);
+	});
+
+	test('selectModel no reescribe a oauth un Anthropic guardado con api_key', async () => {
+		const f = withStored('api_key');
+		const s = useAssistantSettings(MESSAGES, f.deps);
+		await s.refresh();
+		s.modelChoice.value = 'claude-nuevo';
+		await s.selectModel();
+		expect(f.authMethods).toEqual(['api_key']);
+	});
+
+	test('saveModel no reescribe a oauth un Anthropic guardado con api_key', async () => {
+		const f = withStored('api_key');
+		const s = useAssistantSettings(MESSAGES, f.deps);
+		await s.refresh();
+		s.draft.value = { ...s.draft.value, model: 'claude-nuevo' };
+		await s.saveModel();
+		expect(f.authMethods).toEqual(['api_key']);
+	});
+
+	test('saveModel conserva oauth si estaba guardado con oauth', async () => {
+		const f = withStored('oauth');
+		const s = useAssistantSettings(MESSAGES, f.deps);
+		await s.refresh();
+		s.draft.value = { ...s.draft.value, model: 'claude-nuevo' };
+		await s.saveModel();
+		expect(f.authMethods).toEqual(['oauth']);
+	});
+
+	test('sin método guardado (demonio viejo) y el mismo backend cae al derivado del backend', async () => {
+		const f = withStored('');
+		const s = useAssistantSettings(MESSAGES, f.deps);
+		await s.refresh();
+		s.modelChoice.value = 'claude-nuevo';
+		await s.selectModel();
+		expect(f.authMethods).toEqual(['oauth']);
+	});
+
+	test('si el backend cambia, el método guardado no se arrastra: sale el del backend nuevo', async () => {
+		const f = withStored('oauth');
+		const s = useAssistantSettings(MESSAGES, f.deps);
+		await s.refresh();
+		s.draft.value = {
+			backend: 'openai',
+			url: 'https://api.ejemplo.com/v1',
+			model: 'gpt-x',
+			remote: true,
+		};
+		await s.saveModel();
+		expect(f.authMethods).toEqual(['api_key']);
+	});
+
+	test('un preset elige su método aunque haya otro guardado para el mismo backend', async () => {
+		const f = withStored('api_key');
+		const s = useAssistantSettings(MESSAGES, f.deps);
+		await s.refresh();
+		await s.selectPreset(preset('anthropic'));
+		expect(f.authMethods).toEqual(['oauth']);
+	});
+
+	test('un preset con clave guarda api_key aunque lo guardado fuera oauth', async () => {
+		const f = withStored('oauth');
+		const s = useAssistantSettings(MESSAGES, f.deps);
+		await s.refresh();
+		await s.selectPreset(preset('groq'), 'gsk-clave');
+		expect(f.authMethods).toEqual(['api_key']);
 	});
 });
 
@@ -1675,6 +1751,54 @@ describe('useAssistantSettings: login web de Claude', () => {
 	});
 });
 
+describe('useAssistantSettings: login web, casos de borde', () => {
+	test('con un demonio viejo (hasSession null) el preset de Anthropic guarda pero no abre el login', async () => {
+		let llamadas = 0;
+		const f = fake({}, ACTIVE, {
+			hasSession: async () => null,
+			providerLogin: async () => {
+				llamadas++;
+			},
+		});
+		const s = useAssistantSettings(MESSAGES, f.deps);
+		await s.refresh();
+		await s.selectPreset(preset('anthropic'));
+		expect(f.authMethods).toEqual(['oauth']);
+		expect(llamadas).toBe(0);
+		expect(s.loggingIn.value).toBe(false);
+	});
+
+	test('tras el login se vuelve a pedir la lista viva de modelos', async () => {
+		let logueado = false;
+		const f = fake({}, ACTIVE, {
+			models: async () => (logueado ? ['claude-a', 'claude-b'] : []),
+			providerLogin: async () => {
+				logueado = true;
+			},
+		});
+		const s = useAssistantSettings(MESSAGES, f.deps);
+		await s.refresh();
+		await s.selectPreset(preset('anthropic'));
+		expect(s.models.value).toEqual(['claude-a', 'claude-b']);
+	});
+
+	test('si pedir los modelos falla tras el login queda la lista anterior', async () => {
+		let pedidos = 0;
+		const f = fake({}, ACTIVE, {
+			models: async () => {
+				pedidos++;
+				if (pedidos > 2) throw new Error('sin bus');
+				return ['claude-a'];
+			},
+		});
+		const s = useAssistantSettings(MESSAGES, f.deps);
+		await s.refresh();
+		await s.selectPreset(preset('anthropic'));
+		expect(s.models.value).toEqual(['claude-a']);
+		expect(s.error.value).toBe('');
+	});
+});
+
 describe('useAssistantSettings: loginProvider', () => {
 	const conAnthropic = {
 		assistant: {
@@ -1718,6 +1842,28 @@ describe('useAssistantSettings: loginProvider', () => {
 		await s.refresh();
 		await s.loginProvider();
 		expect(f.log).not.toContain('providerLogin');
+	});
+
+	test('con otra acción ocupada (busy) no lanza el login', async () => {
+		let llamadas = 0;
+		let soltar: () => void = () => {};
+		const f = fake(conAnthropic, ACTIVE, {
+			setEnabled: (enabled) =>
+				new Promise((resolve) => {
+					soltar = () => resolve({ ...ACTIVE, enabled, active: enabled });
+				}),
+			providerLogin: async () => {
+				llamadas++;
+			},
+		});
+		const s = useAssistantSettings(MESSAGES, f.deps);
+		await s.refresh();
+		const apagando = s.toggleService(false);
+		while (!s.busy.value) await Promise.resolve();
+		await s.loginProvider();
+		expect(llamadas).toBe(0);
+		soltar();
+		await apagando;
 	});
 
 	test('con un login en curso no lanza otro', async () => {

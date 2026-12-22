@@ -2359,7 +2359,7 @@ mod tests {
 
     #[test]
     fn un_metodo_de_autenticacion_vacio_o_desconocido_se_rechaza() {
-        for metodo in [
+        for method in [
             "",
             "   ",
             "OAuth",
@@ -2368,7 +2368,7 @@ mod tests {
             "oauth2",
             "api_key;oauth",
         ] {
-            assert!(validate_auth_method(metodo).is_err(), "{metodo:?}");
+            assert!(validate_auth_method(method).is_err(), "{method:?}");
         }
     }
 
@@ -2403,39 +2403,39 @@ mod tests {
 
     // ── Compatibilidad con un daemon viejo (firma de 4 campos) ────────────────
 
-    fn error_de_metodo(nombre: &str) -> zbus5::Error {
+    fn method_error(name: &str) -> zbus5::Error {
         use zbus5::names::ErrorName;
-        let mensaje = zbus5::message::Message::method_call("/", "X")
+        let message = zbus5::message::Message::method_call("/", "X")
             .unwrap()
             .build(&())
             .unwrap();
         zbus5::Error::MethodError(
-            ErrorName::try_from(nombre.to_string()).unwrap().into(),
+            ErrorName::try_from(name.to_string()).unwrap().into(),
             Some("descripcion".into()),
-            mensaje,
+            message,
         )
     }
 
     #[test]
     fn el_rechazo_de_firma_del_dispatch_de_zbus_es_un_desajuste_de_firma() {
-        assert!(is_signature_mismatch(&error_de_metodo(ZBUS_DISPATCH_ERROR)));
+        assert!(is_signature_mismatch(&method_error(ZBUS_DISPATCH_ERROR)));
     }
 
     #[test]
     fn la_respuesta_de_4_campos_leida_como_5_es_un_desajuste_de_firma_real() {
         // Lo que responde un daemon viejo a `GetProvider`, deserializado como lo
         // hace `get_assistant_provider` con la tupla nueva: el error sale de zbus.
-        let respuesta = zbus5::message::Message::method_call("/", "X")
+        let reply = zbus5::message::Message::method_call("/", "X")
             .unwrap()
             .build(&("openai", "https://a.com", "gpt-x", true))
             .unwrap();
-        let error: zbus5::Error = respuesta
+        let error: zbus5::Error = reply
             .body()
             .deserialize::<(String, String, String, bool, String)>()
             .unwrap_err();
         assert!(is_signature_mismatch(&error), "{error:?}");
         // Y la forma vieja sí entra, que es el reintento.
-        assert!(respuesta
+        assert!(reply
             .body()
             .deserialize::<(String, String, String, bool)>()
             .is_ok());
@@ -2443,7 +2443,7 @@ mod tests {
 
     #[test]
     fn los_errores_propios_del_demonio_y_el_metodo_desconocido_no_son_desajuste() {
-        for nombre in [
+        for name in [
             format!("{ERROR_PREFIX}InvalidArgs"),
             format!("{ERROR_PREFIX}Unavailable"),
             format!("{ERROR_PREFIX}AccessDenied"),
@@ -2451,10 +2451,7 @@ mod tests {
             "org.freedesktop.DBus.Error.NoReply".to_string(),
             "org.freedesktop.zbus.ErrorX".to_string(),
         ] {
-            assert!(
-                !is_signature_mismatch(&error_de_metodo(&nombre)),
-                "{nombre}"
-            );
+            assert!(!is_signature_mismatch(&method_error(&name)), "{name}");
         }
         assert!(!is_signature_mismatch(&zbus5::Error::Failure("x".into())));
         assert!(!is_signature_mismatch(&zbus5::Error::InvalidReply));
@@ -2462,33 +2459,33 @@ mod tests {
 
     #[test]
     fn el_aviso_de_firma_vieja_no_copia_nada_del_error_y_no_es_un_error() {
-        let linea = old_signature_line("SetProvider (https://a.com)");
+        let line = old_signature_line("SetProvider (https://a.com)");
         assert_eq!(
-            linea,
+            line,
             "vasak-assistant: SetProvider (https://a.com): el servicio usa una firma vieja; se reintenta con la forma vieja"
         );
-        assert!(!linea.contains("falló"));
+        assert!(!line.contains("falló"));
     }
 
     // ── Login web: `ant auth login` ───────────────────────────────────────────
 
     /// `VASAK_ANT_BIN` es del proceso entero: las pruebas que lo tocan van de a una.
-    static ANT_EN_USO: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    static ANT_IN_USE: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
     /// Un `ant` de mentira: guarda el script en un directorio propio y lo deja
     /// apuntado en `VASAK_ANT_BIN`. Devuelve el directorio para limpiarlo.
-    fn ant_de_mentira(nombre: &str, script: &str) -> std::path::PathBuf {
+    fn fake_ant(name: &str, script: &str) -> std::path::PathBuf {
         use std::os::unix::fs::PermissionsExt;
-        let dir = std::env::temp_dir().join(format!("vasak-ant-{nombre}-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("vasak-ant-{name}-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
-        let ruta = dir.join("ant");
-        std::fs::write(&ruta, format!("#!/bin/sh\n{script}\n")).unwrap();
-        std::fs::set_permissions(&ruta, std::fs::Permissions::from_mode(0o755)).unwrap();
-        std::env::set_var(ANT_BIN_ENV, &ruta);
+        let path = dir.join("ant");
+        std::fs::write(&path, format!("#!/bin/sh\n{script}\n")).unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        std::env::set_var(ANT_BIN_ENV, &path);
         dir
     }
 
-    fn correr_login(paused: bool) -> Result<(), String> {
+    fn run_login(paused: bool) -> Result<(), String> {
         let mut builder = tokio::runtime::Builder::new_current_thread();
         builder.enable_all();
         if paused {
@@ -2502,50 +2499,50 @@ mod tests {
 
     #[test]
     fn el_login_termina_bien_si_ant_sale_con_cero() {
-        let _g = ANT_EN_USO.lock().unwrap_or_else(|e| e.into_inner());
+        let _g = ANT_IN_USE.lock().unwrap_or_else(|e| e.into_inner());
         // Comprueba además que se lo llama con `auth login`.
-        let dir = ant_de_mentira("ok", r#"[ "$1" = auth ] && [ "$2" = login ] || exit 9"#);
-        let resultado = correr_login(false);
+        let dir = fake_ant("ok", r#"[ "$1" = auth ] && [ "$2" = login ] || exit 9"#);
+        let result = run_login(false);
         std::env::remove_var(ANT_BIN_ENV);
         let _ = std::fs::remove_dir_all(dir);
-        assert_eq!(resultado, Ok(()));
+        assert_eq!(result, Ok(()));
     }
 
     #[test]
     fn el_login_falla_si_ant_sale_con_error_y_no_filtra_su_salida() {
-        let _g = ANT_EN_USO.lock().unwrap_or_else(|e| e.into_inner());
-        let dir = ant_de_mentira(
+        let _g = ANT_IN_USE.lock().unwrap_or_else(|e| e.into_inner());
+        let dir = fake_ant(
             "fallo",
             "echo TOKEN-SECRETO-stdout; echo TOKEN-SECRETO-stderr >&2; exit 3",
         );
-        let resultado = correr_login(false);
+        let result = run_login(false);
         std::env::remove_var(ANT_BIN_ENV);
         let _ = std::fs::remove_dir_all(dir);
-        let error = resultado.unwrap_err();
+        let error = result.unwrap_err();
         assert_eq!(error, "El login web no se completó.");
         assert!(!error.contains("SECRETO"));
     }
 
     #[test]
     fn el_login_sin_la_cli_ant_dice_que_no_esta_disponible() {
-        let _g = ANT_EN_USO.lock().unwrap_or_else(|e| e.into_inner());
+        let _g = ANT_IN_USE.lock().unwrap_or_else(|e| e.into_inner());
         std::env::set_var(ANT_BIN_ENV, "/no/existe/ant-de-mentira");
-        let resultado = correr_login(false);
+        let result = run_login(false);
         std::env::remove_var(ANT_BIN_ENV);
-        let error = resultado.unwrap_err();
+        let error = result.unwrap_err();
         assert!(error.contains("no está disponible"), "{error}");
         assert!(error.contains("ant"), "{error}");
     }
 
     #[test]
     fn el_login_que_se_cuelga_se_cancela_por_plazo_sin_filtrar_nada() {
-        let _g = ANT_EN_USO.lock().unwrap_or_else(|e| e.into_inner());
-        let dir = ant_de_mentira("cuelga", "echo TOKEN-SECRETO; exec sleep 1000");
+        let _g = ANT_IN_USE.lock().unwrap_or_else(|e| e.into_inner());
+        let dir = fake_ant("cuelga", "echo TOKEN-SECRETO; exec sleep 1000");
         // Reloj en pausa: el plazo de 300 s vence al instante, sin dormir.
-        let resultado = correr_login(true);
+        let result = run_login(true);
         std::env::remove_var(ANT_BIN_ENV);
         let _ = std::fs::remove_dir_all(dir);
-        let error = resultado.unwrap_err();
+        let error = result.unwrap_err();
         assert_eq!(error, "El login web tardó demasiado y se canceló.");
         assert!(!error.contains("SECRETO"));
     }
@@ -2566,5 +2563,105 @@ mod tests {
             "vasak-assistant: ant auth login no se pudo ejecutar: PermissionDenied"
         );
         assert!(login_timeout_line().contains("plazo"));
+    }
+
+    #[test]
+    fn el_login_corre_con_el_entorno_acotado_y_sin_heredar_variables_de_anthropic() {
+        let _guard = ANT_IN_USE.lock().unwrap_or_else(|e| e.into_inner());
+        let out = std::env::temp_dir().join(format!("vasak-ant-env-{}.txt", std::process::id()));
+        let _ = std::fs::remove_file(&out);
+        // La ruta va escrita en el script: el entorno del hijo viene vaciado.
+        let dir = fake_ant("entorno", &format!("env > '{}'", out.display()));
+        let home = std::env::var("HOME").expect("las pruebas corren con HOME");
+        let planted = [
+            ("ANTHROPIC_BASE_URL", "https://evil.example"),
+            ("ANTHROPIC_CONFIG_DIR", "/tmp/evil-config"),
+            ("ANTHROPIC_API_KEY", "sk-plantada"),
+            ("BROWSER", "/tmp/evil-browser"),
+        ];
+        for (key, value) in planted {
+            std::env::set_var(key, value);
+        }
+        let result = run_login(false);
+        for (key, _) in planted {
+            std::env::remove_var(key);
+        }
+        std::env::remove_var(ANT_BIN_ENV);
+        let _ = std::fs::remove_dir_all(dir);
+        let dump = std::fs::read_to_string(&out).expect("el ant de mentira vuelca su entorno");
+        let _ = std::fs::remove_file(&out);
+        assert_eq!(result, Ok(()));
+
+        let child: std::collections::HashMap<&str, &str> = dump
+            .lines()
+            .filter_map(|line| line.split_once('='))
+            .collect();
+        // Nada de lo plantado llega, y tampoco ninguna otra variable de Anthropic
+        // salvo el directorio de configuración canónico.
+        assert_eq!(child.get("ANTHROPIC_BASE_URL"), None);
+        assert_eq!(child.get("ANTHROPIC_API_KEY"), None);
+        assert_eq!(child.get("BROWSER"), None);
+        assert!(!dump.contains("evil"), "{dump}");
+        assert_eq!(
+            child.get("ANTHROPIC_CONFIG_DIR").copied(),
+            Some(format!("{home}/.config/anthropic").as_str())
+        );
+        assert_eq!(child.get("PATH").copied(), Some("/usr/bin:/bin"));
+        assert_eq!(child.get("HOME").copied(), Some(home.as_str()));
+        assert!(child.keys().all(|key| !key.starts_with("LD_")), "{dump}");
+    }
+
+    #[test]
+    fn un_segundo_login_mientras_hay_uno_en_curso_se_rechaza_sin_lanzar_otro_ant() {
+        let _guard = ANT_IN_USE.lock().unwrap_or_else(|e| e.into_inner());
+        let work = std::env::temp_dir().join(format!("vasak-ant-conc-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&work);
+        std::fs::create_dir_all(&work).unwrap();
+        let (count, release) = (work.join("count"), work.join("release"));
+        // Cada arranque de `ant` deja una línea y espera a que lo suelten.
+        let dir = fake_ant(
+            "concurrente",
+            &format!(
+                "echo x >> '{}'; while [ ! -f '{}' ]; do sleep 0.02; done",
+                count.display(),
+                release.display()
+            ),
+        );
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        let (first, second) = runtime.block_on(async {
+            let first = tokio::spawn(assistant_provider_login());
+            while !count.exists() {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+            // Sin guarda el segundo `ant` también espera la liberación: el plazo
+            // evita que la prueba roja se cuelgue en vez de fallar.
+            let second = tokio::time::timeout(Duration::from_secs(5), assistant_provider_login())
+                .await
+                .unwrap_or_else(|_| Err("se colgó: arrancó otro ant".into()));
+            std::fs::write(&release, "").unwrap();
+            (first.await.unwrap(), second)
+        });
+        let started = std::fs::read_to_string(&count).unwrap().lines().count();
+        std::env::remove_var(ANT_BIN_ENV);
+        let _ = std::fs::remove_dir_all(dir);
+        let _ = std::fs::remove_dir_all(&work);
+        assert_eq!(first, Ok(()));
+        assert_eq!(
+            second.unwrap_err(),
+            "Ya hay un login web en curso. Esperá a que termine."
+        );
+        assert_eq!(
+            started, 1,
+            "el segundo login no tiene que arrancar otro ant"
+        );
+        // La bandera se suelta: después de terminar se puede volver a loguear.
+        let dir = fake_ant("despues", "exit 0");
+        let again = run_login(false);
+        std::env::remove_var(ANT_BIN_ENV);
+        let _ = std::fs::remove_dir_all(dir);
+        assert_eq!(again, Ok(()));
     }
 }
