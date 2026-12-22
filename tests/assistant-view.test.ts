@@ -666,10 +666,10 @@ describe('la pantalla del asistente: tarjetas de proveedor', () => {
 		expect(card(wrapper, 'Ollama').attributes('disabled')).toBeDefined();
 	});
 
-	test('con el demonio al día las tarjetas de los proveedores habilitados se pueden tocar', async () => {
+	test('con el demonio al día todas las tarjetas, Anthropic incluida, se pueden tocar', async () => {
 		const wrapper = await mountView({ provider: GROQ });
 		expect(card(wrapper, 'Groq').attributes('disabled')).toBeUndefined();
-		expect(card(wrapper, 'Anthropic').attributes('disabled')).toBeDefined();
+		expect(card(wrapper, 'Anthropic').attributes('disabled')).toBeUndefined();
 	});
 
 	test('el proveedor guardado figura «En uso» mientras no haya un cambio pendiente', async () => {

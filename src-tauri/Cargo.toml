@@ -43,7 +43,9 @@ png = "0.18"
 chrono = "0.4"
 uuid = { version = "1", features = ["v4"] }
 open = "5"
-tokio = { version = "1", features = ["net", "io-util", "time", "macros", "fs"] }
+# `process` para lanzar `ant auth login` del login web del asistente (#75) de
+# forma asíncrona, con plazo y `kill_on_drop`, sin bloquear el runtime.
+tokio = { version = "1", features = ["net", "io-util", "time", "macros", "fs", "process"] }
 # TLS para la prueba de conexión de las cuentas de correo. rustls y no
 # native-tls: es Rust puro, así que no suma ninguna biblioteca compartida al
 # paquete.
@@ -141,3 +143,7 @@ lto = "thin"       # Thin LTO: ~90% de fat LTO, compila mucho más rápido.
 opt-level = 3      # Máxima optimización de velocidad.
 panic = "abort"    # Higher performance by disabling panic handlers.
 strip = true       # Ensures debug symbols are removed.
+
+[dev-dependencies]
+# Reloj en pausa para probar el plazo del login web sin esperar 300 s.
+tokio = { version = "1", features = ["test-util"] }

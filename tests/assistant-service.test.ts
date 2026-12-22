@@ -4,13 +4,16 @@ import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import {
 	assistantCapabilities,
 	assistantHasProviderKey,
+	assistantHasProviderSession,
 	assistantMemoryStatus,
 	assistantModels,
+	assistantProviderLogin,
 	assistantStatus,
 	assistantUnitState,
 	clearAssistantMemory,
 	restartAssistantService,
 	setAssistantMemoryEnabled,
+	setAssistantProvider,
 	setAssistantProviderKey,
 	setAssistantServiceEnabled,
 } from '../src/services/assistant.service';
@@ -52,6 +55,41 @@ describe('assistant.service', () => {
 			{ command: 'set_assistant_memory_enabled', args: { enabled: false } },
 			{ command: 'clear_assistant_memory', args: undefined },
 		]);
+	});
+
+	test('el proveedor se guarda con el authMethod como quinto argumento y el login va a su comando', async () => {
+		await setAssistantProvider(
+			'anthropic',
+			'https://api.anthropic.com/v1',
+			'claude-x',
+			true,
+			'oauth'
+		);
+		await assistantHasProviderSession();
+		await assistantProviderLogin();
+		expect(backend.calls).toEqual([
+			{
+				command: 'set_assistant_provider',
+				args: {
+					backend: 'anthropic',
+					url: 'https://api.anthropic.com/v1',
+					model: 'claude-x',
+					allowRemote: true,
+					authMethod: 'oauth',
+				},
+			},
+			{ command: 'assistant_has_provider_session', args: undefined },
+			{ command: 'assistant_provider_login', args: undefined },
+		]);
+	});
+
+	test('la sesión devuelve null si el demonio es viejo y el login rechaza con el motivo', async () => {
+		backend.handlers.assistant_has_provider_session = () => null;
+		backend.handlers.assistant_provider_login = () => {
+			throw new Error('El login web no se completó.');
+		};
+		expect(await assistantHasProviderSession()).toBeNull();
+		await expect(assistantProviderLogin()).rejects.toThrow('no se completó');
 	});
 
 	test('devuelve lo que contesta el comando', async () => {

@@ -188,6 +188,8 @@
     "allow-assistant-capabilities",
     "allow-assistant-models",
     "allow-assistant-has-provider-key",
+    "allow-assistant-has-provider-session",
+    "allow-assistant-provider-login",
     "allow-set-assistant-provider-key",
     "allow-set-assistant-provider",
     "allow-get-assistant-provider",

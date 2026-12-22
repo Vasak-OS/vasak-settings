@@ -62,6 +62,7 @@ const settings = useAssistantSettings({
 	errorConsent: (reason) => t('views.assistant.consent.error').replace('{0}', () => reason),
 	errorConsentRead: (reason) => t('views.assistant.consent.readError').replace('{0}', () => reason),
 	keyKept: () => t('views.assistant.provider.keyKept'),
+	errorLogin: (reason) => t('views.assistant.session.error').replace('{0}', () => reason),
 });
 const { unit, status, capabilities, models, hasKey, config, draft, busy } = settings;
 
@@ -137,6 +138,14 @@ const keyState = computed(() => {
 	return [state, why, bound].filter(Boolean).join(' · ');
 });
 
+// Sesión del login web (Claude): «no disponible» si el demonio es viejo o no hay `ant`.
+const sessionState = computed(() => {
+	const has = settings.hasSession.value;
+	if (settings.loggingIn.value) return t('views.assistant.session.loggingIn');
+	if (has === undefined) return '';
+	if (has === null) return t('views.assistant.session.unavailable');
+	return has ? t('views.assistant.session.active') : t('views.assistant.session.missing');
+});
 // El preset abierto (con su clave a medias) y el que está en uso.
 const selected = ref<AssistantPreset | null>(null);
 const storedPreset = computed(() =>
@@ -150,6 +159,15 @@ const savedPreset = computed(() =>
 	settings.restartPending.value ? storedPreset.value : undefined
 );
 const outdatedDaemon = computed(() => settings.provider.value === null);
+
+const canLogin = computed(
+	() =>
+		!!unit.value?.active &&
+		!outdatedDaemon.value &&
+		settings.hasSession.value !== null &&
+		!busy.value &&
+		!settings.loggingIn.value
+);
 const presetBusy = computed(() => busy.value || !unit.value?.active || outdatedDaemon.value);
 const cloudHost = (preset: AssistantPreset): string => {
 	try {
@@ -317,11 +335,33 @@ onMounted(settings.refresh);
 								:disabled="presetBusy"
 							/>
 						</FormGroup>
+						<p v-if="selected.auth === 'oauth'" class="m-0 text-sm text-tx-muted">
+							{{ t('views.assistant.session.hint') }}
+						</p>
 						<div>
 							<ActionButton
 								:label="t('views.assistant.provider.apply')"
 								:disabled="presetBusy"
 								@click="applyPreset()"
+							/>
+						</div>
+					</div>
+
+					<div
+						v-if="storedPreset?.auth === 'oauth'"
+						class="flex flex-col gap-3 rounded-corner-m border border-ui-border bg-ui-surface/70 p-3"
+					>
+						<SettingRow :label="t('views.assistant.session.label')">
+							<span class="text-sm text-tx-muted">{{ sessionState }}</span>
+						</SettingRow>
+						<p v-if="settings.hasSession.value === null" class="m-0 text-sm text-tx-muted">
+							{{ t('views.assistant.session.unavailableHint') }}
+						</p>
+						<div>
+							<ActionButton
+								:label="settings.loggingIn.value ? t('views.assistant.session.loggingIn') : t('views.assistant.session.login')"
+								:disabled="!canLogin"
+								@click="settings.loginProvider()"
 							/>
 						</div>
 					</div>

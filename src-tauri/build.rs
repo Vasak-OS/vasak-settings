@@ -145,6 +145,8 @@ fn main() {
             "assistant_capabilities",
             "assistant_models",
             "assistant_has_provider_key",
+            "assistant_has_provider_session",
+            "assistant_provider_login",
             "set_assistant_provider_key",
             "set_assistant_provider",
             "get_assistant_provider",
