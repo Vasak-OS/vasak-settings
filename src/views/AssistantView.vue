@@ -61,6 +61,7 @@ const settings = useAssistantSettings({
 	errorMemory: (reason) => t('views.assistant.memory.error').replace('{0}', () => reason),
 	errorConsent: (reason) => t('views.assistant.consent.error').replace('{0}', () => reason),
 	errorConsentRead: (reason) => t('views.assistant.consent.readError').replace('{0}', () => reason),
+	keyKept: () => t('views.assistant.provider.keyKept'),
 });
 const { unit, status, capabilities, models, hasKey, config, draft, busy } = settings;
 
@@ -92,10 +93,13 @@ const modeOptions = computed(() => [
 	{ value: 'local', label: t('views.assistant.model.local') },
 	{ value: 'remote', label: t('views.assistant.model.remote') },
 ]);
-const backendOptions = ASSISTANT_PROVIDERS.map((value) => ({
-	value,
-	label: value === 'ollama' ? 'Ollama' : value === 'openai' ? 'OpenAI' : 'Anthropic',
-}));
+// Anthropic espera el inicio de sesión (vasak-assistant#76): el demonio lo rechaza hoy.
+const backendOptions = ASSISTANT_PROVIDERS.filter((value) => value !== 'anthropic').map(
+	(value) => ({
+		value,
+		label: value === 'ollama' ? 'Ollama' : value === 'openai' ? 'OpenAI' : 'Anthropic',
+	})
+);
 
 /** Los modelos del proveedor, más el elegido si todavía no figura en la lista. */
 const modelOptions = computed(() => {
@@ -135,10 +139,18 @@ const keyState = computed(() => {
 
 // El preset abierto (con su clave a medias) y el que está en uso.
 const selected = ref<AssistantPreset | null>(null);
-const activePreset = computed(() =>
+const storedPreset = computed(() =>
 	settings.provider.value ? presetForUrl(settings.provider.value.url) : undefined
 );
-const presetBusy = computed(() => busy.value || !unit.value?.active);
+// Con un cambio guardado y sin reiniciar el servicio sigue con el anterior: no está «en uso».
+const activePreset = computed(() =>
+	settings.restartPending.value ? undefined : storedPreset.value
+);
+const savedPreset = computed(() =>
+	settings.restartPending.value ? storedPreset.value : undefined
+);
+const outdatedDaemon = computed(() => settings.provider.value === null);
+const presetBusy = computed(() => busy.value || !unit.value?.active || outdatedDaemon.value);
 const cloudHost = (preset: AssistantPreset): string => {
 	try {
 		return new URL(preset.url).host;
@@ -263,7 +275,7 @@ onMounted(settings.refresh);
 								<ThemeIcon
 									:name="preset.icon"
 									:fallbacks="[GENERIC_PRESET_ICON]"
-									type="symbol"
+									:type="preset.iconType"
 									:size="20"
 								/>
 								<span class="min-w-0 flex-1 truncate text-sm font-medium">{{ preset.label }}</span>
@@ -271,6 +283,11 @@ onMounted(settings.refresh);
 									v-if="!preset.enabled"
 									tone="neutral"
 									:label="t('views.assistant.provider.comingSoon')"
+								/>
+								<Badge
+									v-else-if="savedPreset?.id === preset.id"
+									tone="warning"
+									:label="t('views.assistant.provider.savedPending')"
 								/>
 								<Badge
 									v-else-if="activePreset?.id === preset.id"

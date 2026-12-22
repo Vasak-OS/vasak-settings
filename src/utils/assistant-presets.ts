@@ -25,12 +25,13 @@ export interface AssistantPreset {
 	allowRemote: boolean;
 	/** `false`: se muestra como «próximamente» y no se puede elegir. */
 	enabled: boolean;
-	/** Nombre del icono en el tema del sistema; la vista cae a uno genérico. */
+	/** Nombre del icono en el tema del sistema (`iconType`); la vista cae a uno genérico. */
 	icon: string;
+	iconType: 'icon' | 'symbol';
 }
 
 /** El icono genérico de «proveedor» cuando el tema no tiene el del preset. */
-export const GENERIC_PRESET_ICON = 'network-server-symbolic';
+export const GENERIC_PRESET_ICON = 'network-server';
 
 export const ASSISTANT_PRESETS: readonly AssistantPreset[] = [
 	{
@@ -42,7 +43,8 @@ export const ASSISTANT_PRESETS: readonly AssistantPreset[] = [
 		auth: 'none',
 		allowRemote: false,
 		enabled: true,
-		icon: 'ollama-symbolic',
+		icon: 'ollama',
+		iconType: 'icon',
 	},
 	{
 		id: 'openai',
@@ -53,7 +55,8 @@ export const ASSISTANT_PRESETS: readonly AssistantPreset[] = [
 		auth: 'key',
 		allowRemote: true,
 		enabled: true,
-		icon: 'openai-symbolic',
+		icon: 'openai',
+		iconType: 'icon',
 	},
 	{
 		id: 'gemini',
@@ -64,7 +67,8 @@ export const ASSISTANT_PRESETS: readonly AssistantPreset[] = [
 		auth: 'key',
 		allowRemote: true,
 		enabled: true,
-		icon: 'google-symbolic',
+		icon: 'gemini',
+		iconType: 'icon',
 	},
 	{
 		id: 'groq',
@@ -75,7 +79,8 @@ export const ASSISTANT_PRESETS: readonly AssistantPreset[] = [
 		auth: 'key',
 		allowRemote: true,
 		enabled: true,
-		icon: 'groq-symbolic',
+		icon: GENERIC_PRESET_ICON,
+		iconType: 'icon',
 	},
 	{
 		id: 'nvidia',
@@ -86,7 +91,8 @@ export const ASSISTANT_PRESETS: readonly AssistantPreset[] = [
 		auth: 'key',
 		allowRemote: true,
 		enabled: true,
-		icon: 'nvidia-symbolic',
+		icon: 'nvidia',
+		iconType: 'icon',
 	},
 	{
 		id: 'openrouter',
@@ -97,7 +103,8 @@ export const ASSISTANT_PRESETS: readonly AssistantPreset[] = [
 		auth: 'key',
 		allowRemote: true,
 		enabled: true,
-		icon: 'openrouter-symbolic',
+		icon: GENERIC_PRESET_ICON,
+		iconType: 'icon',
 	},
 	{
 		// Depende del inicio de sesión de Anthropic (vasak-assistant#76).
@@ -109,7 +116,8 @@ export const ASSISTANT_PRESETS: readonly AssistantPreset[] = [
 		auth: 'oauth',
 		allowRemote: true,
 		enabled: false,
-		icon: 'anthropic-symbolic',
+		icon: 'claude',
+		iconType: 'icon',
 	},
 ];
 

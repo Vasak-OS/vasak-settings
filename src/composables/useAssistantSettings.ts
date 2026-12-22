@@ -117,6 +117,8 @@ export interface AssistantMessages {
 	errorMemory: (reason: string) => string;
 	errorConsent: (reason: string) => string;
 	errorConsentRead: (reason: string) => string;
+	/** Se agrega al error cuando la clave ya quedó en el llavero y el proveedor no se pudo guardar. */
+	keyKept?: () => string;
 }
 
 export interface AssistantSettings {
@@ -269,7 +271,20 @@ export function useAssistantSettings(
 			provider.value = undefined;
 		}
 		const stored = provider.value;
-		if (!stored) return;
+		if (!stored) {
+			// Sin lectura válida `vasak.conf` no es la selección real (el demonio la ignora):
+			// que nada dependiente (clave, modelo) apunte a una URL obsoleta.
+			config.value = {
+				...config.value,
+				backend: 'ollama',
+				url: DEFAULT_URLS.ollama,
+				model: '',
+				allowRemote: false,
+			};
+			draft.value = draftOf(config.value);
+			modelChoice.value = '';
+			return;
+		}
 		const draftFromStore: ModelDraft = {
 			backend: stored.backend,
 			url: stored.url,
@@ -429,7 +444,7 @@ export function useAssistantSettings(
 	const confirmRestart = async () => {
 		if (busy.value || !confirmingRestart.value) return;
 		confirmingRestart.value = false;
-		await run(messages.errorSaving, async () => {
+		await run(messages.errorService, async () => {
 			if (unit.value?.active) await deps.restart();
 			restartPending.value = false;
 			await refresh();
@@ -455,7 +470,8 @@ export function useAssistantSettings(
 	};
 
 	const selectPreset = async (preset: AssistantPreset, key = '') => {
-		if (!preset.enabled || !unit.value?.active) return;
+		// Con un demonio viejo no hay dónde guardar el proveedor: ni siquiera se guarda la clave.
+		if (!preset.enabled || !unit.value?.active || provider.value === null) return;
 		const clean = key.trim();
 		const target = presetToDraft(preset);
 		await run(messages.errorSaving, async () => {
@@ -474,7 +490,14 @@ export function useAssistantSettings(
 					keyDraft.value = '';
 				}
 			}
-			await applyProvider(target);
+			try {
+				await applyProvider(target);
+			} catch (err) {
+				// La clave ya está en el llavero: que la persona sepa que no hace falta repetirla.
+				const note = clean && messages.keyKept ? ` ${messages.keyKept()}` : '';
+				error.value = messages.errorSaving(`${String(err)}${note}`);
+				return;
+			}
 			// La sugerencia del catálogo no basta en la nube: falta elegir de la lista viva.
 			forcedPending.value = isCloud(target);
 		});
@@ -483,7 +506,7 @@ export function useAssistantSettings(
 	const selectModel = async () => {
 		const model = modelChoice.value.trim();
 		const stored = draftOf(config.value);
-		if (!model || !isCloud(stored)) return;
+		if (!provider.value || !model || !isCloud(stored)) return;
 		// Sólo vale lo que el proveedor ofrece; sin lista (no se pudo pedir) se acepta el texto.
 		if (models.value && !models.value.includes(model)) return;
 		await run(messages.errorSaving, async () => {
@@ -494,7 +517,8 @@ export function useAssistantSettings(
 
 	const saveKey = async () => {
 		// Con la unidad inactiva o la URL sin guardar la clave iría a otro lado: no sale.
-		if (!keyAllowed(unit.value, config.value, draft.value)) return;
+		// Sin una lectura válida del proveedor la URL de `config` no es la real.
+		if (!provider.value || !keyAllowed(unit.value, config.value, draft.value)) return;
 		const key = keyDraft.value.trim();
 		if (!key) {
 			error.value = messages.emptyKey();

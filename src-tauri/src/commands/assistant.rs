@@ -301,6 +301,30 @@ fn is_loopback_host(url: &url::Url) -> bool {
     }
 }
 
+pub const MAX_PROVIDER_MODEL_BYTES: usize = 256;
+const KNOWN_BACKENDS: [&str; 3] = ["ollama", "openai", "anthropic"];
+
+/// Valida `backend` y `model` y los devuelve recortados. Vacío vale (campo
+/// omitido); el servicio decide el resto.
+pub fn validate_provider_fields<'a>(
+    backend: &'a str,
+    model: &'a str,
+) -> Result<(&'a str, &'a str), String> {
+    let (backend, model) = (backend.trim(), model.trim());
+    if !backend.is_empty() && !KNOWN_BACKENDS.contains(&backend) {
+        return Err("El tipo de proveedor no es válido.".into());
+    }
+    if model.len() > MAX_PROVIDER_MODEL_BYTES {
+        return Err(format!(
+            "El nombre del modelo no puede pasar de {MAX_PROVIDER_MODEL_BYTES} bytes."
+        ));
+    }
+    if model.chars().any(char::is_control) {
+        return Err("El nombre del modelo tiene caracteres no válidos.".into());
+    }
+    Ok((backend, model))
+}
+
 /// Valida la clave del proveedor y la devuelve recortada. Ningún mensaje de
 /// error la incluye.
 pub fn validate_provider_key(key: &str) -> Result<&str, String> {
@@ -739,7 +763,7 @@ pub async fn set_assistant_provider(
     model: String,
     allow_remote: bool,
 ) -> Result<(), String> {
-    let (backend, model) = (backend.trim(), model.trim());
+    let (backend, model) = validate_provider_fields(&backend, &model)?;
     let url = url.trim();
     let url = if url.is_empty() {
         url

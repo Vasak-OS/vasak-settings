@@ -240,6 +240,8 @@ views:
       needsService: Encendé el asistente para elegir un proveedor.
       outdated: "El servicio instalado no permite elegir el proveedor: actualizá vasak-assistant."
       cloudNotice: "Las conversaciones salen de este equipo hacia {0}."
+      keyKept: La clave quedó guardada.
+      savedPending: Guardado, pendiente de reinicio
       keyKeep: Ya hay una clave guardada; dejalo vacío para conservarla.
       apply: Usar este proveedor
       rejected: La configuración guardada del proveedor no es válida.
