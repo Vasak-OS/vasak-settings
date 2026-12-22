@@ -480,14 +480,25 @@ export function useAssistantSettings(
 		});
 	};
 
+	/**
+	 * El método que ya tenía el proveedor guardado si el backend no cambia: el login web
+	 * es adicional y re-guardar (otro modelo, el borrador avanzado) no pisa la clave de API.
+	 */
+	const keptAuthMethod = (target: ModelDraft): string => {
+		const stored = provider.value;
+		return stored?.authMethod && stored.backend === target.backend
+			? stored.authMethod
+			: authMethodFor(target.backend);
+	};
+
 	/** Guarda el borrador por D-Bus y, si el servicio corre, pide confirmar el reinicio. */
-	const applyProvider = async (target: ModelDraft) => {
+	const applyProvider = async (target: ModelDraft, authMethod?: string) => {
 		await deps.setProvider(
 			target.backend,
 			target.url.trim(),
 			target.model.trim(),
 			target.remote,
-			authMethodFor(target.backend)
+			authMethod ?? keptAuthMethod(target)
 		);
 		if (unit.value?.active) restartPending.value = true;
 		await refresh();
@@ -517,10 +528,13 @@ export function useAssistantSettings(
 		hasSession.value = await Promise.resolve()
 			.then(() => deps.hasSession())
 			.catch(() => null);
+		// La lista viva de modelos se pidió antes del login (vacía o con error).
+		models.value = await deps.models().catch(() => models.value);
+		updateModelPending();
 	};
 
 	const loginProvider = async () => {
-		if (!unit.value?.active || provider.value === null || loggingIn.value) return;
+		if (!unit.value?.active || provider.value === null || busy.value || loggingIn.value) return;
 		await run((reason) => reason, doLogin);
 	};
 
@@ -546,7 +560,7 @@ export function useAssistantSettings(
 				}
 			}
 			try {
-				await applyProvider(target);
+				await applyProvider(target, preset.auth === 'oauth' ? 'oauth' : 'api_key');
 			} catch (err) {
 				// La clave ya está en el llavero: que la persona sepa que no hace falta repetirla.
 				const note = clean && messages.keyKept ? ` ${messages.keyKept()}` : '';
@@ -557,7 +571,8 @@ export function useAssistantSettings(
 			forcedPending.value = isCloud(target);
 			// Login web: sin clave; el proveedor ya quedó guardado con `oauth` y ahora
 			// se abre el navegador. Si falla, el error se ve y «Iniciar sesión» reintenta.
-			if (preset.auth === 'oauth') await doLogin();
+			// Con un demonio viejo (`hasSession` null) el login no aplica: se muestra «no disponible».
+			if (preset.auth === 'oauth' && hasSession.value !== null) await doLogin();
 		});
 	};
 

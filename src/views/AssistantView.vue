@@ -146,22 +146,6 @@ const sessionState = computed(() => {
 	if (has === null) return t('views.assistant.session.unavailable');
 	return has ? t('views.assistant.session.active') : t('views.assistant.session.missing');
 });
-const oauthPreset = computed(() =>
-	selected.value?.auth === 'oauth'
-		? selected.value
-		: storedPreset.value?.auth === 'oauth'
-			? storedPreset.value
-			: undefined
-);
-const canLogin = computed(
-	() =>
-		!!unit.value?.active &&
-		!outdatedDaemon.value &&
-		settings.hasSession.value !== null &&
-		!busy.value &&
-		!settings.loggingIn.value
-);
-
 // El preset abierto (con su clave a medias) y el que está en uso.
 const selected = ref<AssistantPreset | null>(null);
 const storedPreset = computed(() =>
@@ -175,6 +159,15 @@ const savedPreset = computed(() =>
 	settings.restartPending.value ? storedPreset.value : undefined
 );
 const outdatedDaemon = computed(() => settings.provider.value === null);
+
+const canLogin = computed(
+	() =>
+		!!unit.value?.active &&
+		!outdatedDaemon.value &&
+		settings.hasSession.value !== null &&
+		!busy.value &&
+		!settings.loggingIn.value
+);
 const presetBusy = computed(() => busy.value || !unit.value?.active || outdatedDaemon.value);
 const cloudHost = (preset: AssistantPreset): string => {
 	try {
@@ -355,7 +348,7 @@ onMounted(settings.refresh);
 					</div>
 
 					<div
-						v-if="oauthPreset && !selected"
+						v-if="storedPreset?.auth === 'oauth'"
 						class="flex flex-col gap-3 rounded-corner-m border border-ui-border bg-ui-surface/70 p-3"
 					>
 						<SettingRow :label="t('views.assistant.session.label')">
