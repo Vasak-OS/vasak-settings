@@ -233,6 +233,31 @@ views:
       noModelList: The model list could not be fetched; type the name.
       restartNotice: Saving restarts the service and closes open conversations.
       save: Save the model
+    provider:
+      title: Provider
+      description: Choose which service Lince answers with. Cloud ones need a key.
+      current: In use
+      comingSoon: Coming soon
+      needsService: Turn the assistant on to choose a provider.
+      outdated: "The installed service cannot choose the provider: update vasak-assistant."
+      cloudNotice: "Conversations leave this computer and go to {0}."
+      keyKept: The key was stored.
+      savedPending: Saved, restart pending
+      keyKeep: A key is already stored; leave it empty to keep it.
+      apply: Use this provider
+      rejected: The stored provider configuration is not valid.
+      pickModel:
+        title: Choose a model
+        hint: Pick one from the provider's list before using the cloud. The catalog one is only a suggestion.
+        noList: Could not fetch the model list; type the exact name.
+        use: Use this model
+      restart:
+        title: Restart the assistant
+        body: Changing provider restarts the service and closes open conversations. Restart now?
+        confirm: Restart
+        pending: The change applies when the service restarts.
+        now: Restart now
+      advanced: Advanced
     remoteNotice: "Conversations leave this computer for {0}"
     key:
       label: Provider key

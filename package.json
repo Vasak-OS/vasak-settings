@@ -1,7 +1,7 @@
 {
 	"name": "vasak-settings",
 	"private": true,
-	"version": "0.74.0",
+	"version": "0.74.1",
 	"type": "module",
 	"scripts": {
 		"dev": "bunx --bun vite",
@@ -16,7 +16,7 @@
 	},
 	"dependencies": {
 		"@tailwindcss/vite": "^4.3.5",
-		"@tauri-apps/api": "~2.12.4",
+		"@tauri-apps/api": "~2.12.5",
 		"@tauri-apps/plugin-dialog": "~2.8.4",
 		"@tauri-apps/plugin-shell": "^2.6.0",
 		"@vasakgroup/plugin-bluetooth-manager": "^2.3.3",
@@ -32,23 +32,23 @@
 		"path": "^0.12.7",
 		"pinia": "^3.0.4",
 		"url": "^0.11.4",
-		"vue": "^3.5.47",
-		"vue-router": "^5.6.1"
+		"vue": "^3.5.48",
+		"vue-router": "^5.7.6"
 	},
 	"devDependencies": {
-		"@biomejs/biome": "^2.6.10",
+		"@biomejs/biome": "^2.6.11",
 		"@happy-dom/global-registrator": "^20.14.6",
 		"@tailwindcss/postcss": "^4.3.5",
-		"@tauri-apps/cli": "~2.12.4",
-		"@types/node": "^26.6.11",
-		"@vitejs/plugin-vue": "^6.1.1",
+		"@tauri-apps/cli": "~2.12.6",
+		"@types/node": "^26.6.12",
+		"@vitejs/plugin-vue": "^6.1.2",
 		"@vue/test-utils": "^2.6.0",
 		"happy-dom": "^20.14.6",
-		"postcss": "^8.5.34",
+		"postcss": "^8.5.35",
 		"tailwindcss": "^4.3.5",
 		"typescript": "^5.9.3",
 		"vite": "^7.3.8",
-		"vue-tsc": "^3.4.1"
+		"vue-tsc": "^3.4.4"
 	},
 	"vasak": {
 		"bibliotecasAtrasadas": {
@@ -59,7 +59,11 @@
 			"happy-dom": "La 21 (y su `@happy-dom/global-registrator`) es un salto mayor del DOM sobre el que corre toda la suite con `bun test`: cambiarlo puede mover el comportamiento de cualquiera de las 60+ pruebas y eso no lo cubre ninguna verificación propia del cambio. Va en su propio PR, que corra la suite entera. Se saca con ese PR.",
 			"zbus (crate de Rust)": "La 5 (y la 6) cambian la API de proxies y conexiones, y tauri-plugin-bluetooth-manager y tauri-plugin-network-manager siguen en la 4, igual que el servicio vasak-accounts. El binario ya lleva las dos —tauri-plugin-single-instance mete zbus 5, y desde vasak-settings#195 la metemos directa (`zbus5`) para los contratos de health, connect y assistant, que derivan `Type` de zbus 5—, así que el costo no es una segunda copia sino reescribir los proxies propios que quedan en 4 (battery, datetime, users, permissions, game_mode, online_accounts y las señales de connect) y los de los complementos. Se saca cuando esos proxies y los complementos pasen a la 5.",
 			"reqwest (crate de Rust)": "Se queda en 0.12 a propósito: es la misma que usa el servicio vasak-accounts, para no llevar dos árboles de HTTP a la ISO (ver el comentario en Cargo.toml). Se saca cuando vasak-accounts suba a 0.13.",
-			"gtk / glib (crates de Rust)": "Van atados a la 0.18 que usan tauri y webkit2gtk: una versión distinta metería una segunda copia de los enlaces a GTK. Se sacan cuando tauri suba de gtk-rs."
+			"gtk / glib (crates de Rust)": "Van atados a la 0.18 que usan tauri y webkit2gtk: una versión distinta metería una segunda copia de los enlaces a GTK. Se sacan cuando tauri suba de gtk-rs.",
+			"@tauri-apps/api (override)": "Se fuerza `~2.12.5` con `overrides`: plugin-dialog, plugin-shell y plugin-vicons traen `@tauri-apps/api` 2.13 anidado, y las pruebas espían el `invoke` de la raíz (se pierde `plugin:dialog|save`). Además el crate `tauri` sigue en 2.12 y el candado exige el mismo major.minor. Se saca al subir el crate `tauri` a 2.13: ahí se quita el override."
 		}
+	},
+	"overrides": {
+		"@tauri-apps/api": "~2.12.5"
 	}
 }

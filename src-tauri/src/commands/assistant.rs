@@ -52,6 +52,16 @@ pub const MAX_PROVIDER_KEY_BYTES: usize = 4096;
 
 // ── Tipos ─────────────────────────────────────────────────────────────────────
 
+/// El proveedor guardado por el servicio, sin secretos.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AssistantProvider {
+    pub backend: String,
+    pub url: String,
+    pub model: String,
+    pub allow_remote: bool,
+}
+
 /// Cómo está la unidad de usuario del asistente.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -291,6 +301,30 @@ fn is_loopback_host(url: &url::Url) -> bool {
     }
 }
 
+pub const MAX_PROVIDER_MODEL_BYTES: usize = 256;
+const KNOWN_BACKENDS: [&str; 3] = ["ollama", "openai", "anthropic"];
+
+/// Valida `backend` y `model` y los devuelve recortados. Vacío vale (campo
+/// omitido); el servicio decide el resto.
+pub fn validate_provider_fields<'a>(
+    backend: &'a str,
+    model: &'a str,
+) -> Result<(&'a str, &'a str), String> {
+    let (backend, model) = (backend.trim(), model.trim());
+    if !backend.is_empty() && !KNOWN_BACKENDS.contains(&backend) {
+        return Err("El tipo de proveedor no es válido.".into());
+    }
+    if model.len() > MAX_PROVIDER_MODEL_BYTES {
+        return Err(format!(
+            "El nombre del modelo no puede pasar de {MAX_PROVIDER_MODEL_BYTES} bytes."
+        ));
+    }
+    if model.chars().any(char::is_control) {
+        return Err("El nombre del modelo tiene caracteres no válidos.".into());
+    }
+    Ok((backend, model))
+}
+
 /// Valida la clave del proveedor y la devuelve recortada. Ningún mensaje de
 /// error la incluye.
 pub fn validate_provider_key(key: &str) -> Result<&str, String> {
@@ -340,6 +374,24 @@ pub fn describe_set_key_error(name: &str) -> String {
         }
         Some("InvalidArgs") => "La dirección o la clave no son válidas.".into(),
         Some(_) => "El asistente no pudo guardar la clave.".into(),
+        None => describe_service_error(name, None),
+    }
+}
+
+/// El error de `SetProvider` en una frase fija, sólo por su nombre. El motivo
+/// que da el servicio no se reenvía: el contrato dice que no lleva secretos,
+/// pero la frase fija no depende de eso.
+pub fn describe_set_provider_error(name: &str) -> String {
+    match name.strip_prefix(ERROR_PREFIX) {
+        Some("InvalidArgs") => {
+            "El asistente rechazó el proveedor: revisá la dirección, el modelo y el permiso para proveedores remotos."
+                .into()
+        }
+        Some("Unavailable") => "El asistente no puede guardar el proveedor ahora.".into(),
+        Some(ASSISTANT_ACCESS_DENIED) => {
+            "El asistente no le permite esta operación a esta aplicación.".into()
+        }
+        Some(_) => "El asistente no pudo guardar el proveedor.".into(),
         None => describe_service_error(name, None),
     }
 }
@@ -695,6 +747,54 @@ pub async fn set_assistant_provider_key(url: String, key: String) -> Result<(), 
             Some((name, _)) => describe_set_key_error(name),
             None => "No se pudo hablar con el asistente para guardar la clave.".into(),
         }),
+    }
+}
+
+const PROVIDER_UNSUPPORTED: &str =
+    "El servicio instalado no permite elegir el proveedor: actualizá vasak-assistant.";
+
+/// Guarda el proveedor en el servicio (`provider.json`). Cadena vacía: el campo
+/// se omite. El servicio valida; acá sólo se descarta lo que no podría ser una
+/// dirección.
+#[tauri::command]
+pub async fn set_assistant_provider(
+    backend: String,
+    url: String,
+    model: String,
+    allow_remote: bool,
+) -> Result<(), String> {
+    let (backend, model) = validate_provider_fields(&backend, &model)?;
+    let url = url.trim();
+    let url = if url.is_empty() {
+        url
+    } else {
+        validate_provider_url(url)?
+    };
+    let body = (backend, url, model, allow_remote);
+    let label_url = (!url.is_empty()).then_some(url);
+    match assistant_call::<_, ()>("SetProvider", label_url, &body).await? {
+        Ok(()) => Ok(()),
+        Err(e) if is_unknown_method(&e) => Err(PROVIDER_UNSUPPORTED.into()),
+        Err(e) => Err(match error_parts(&e) {
+            Some((name, _)) => describe_set_provider_error(name),
+            None => "No se pudo hablar con el asistente para guardar el proveedor.".into(),
+        }),
+    }
+}
+
+/// El proveedor guardado, tal cual está en `provider.json` (cadenas vacías si
+/// faltan). `None` si el servicio instalado todavía no tiene `GetProvider`.
+#[tauri::command]
+pub async fn get_assistant_provider() -> Result<Option<AssistantProvider>, String> {
+    match assistant_call::<_, (String, String, String, bool)>("GetProvider", None, &()).await? {
+        Ok((backend, url, model, allow_remote)) => Ok(Some(AssistantProvider {
+            backend,
+            url,
+            model,
+            allow_remote,
+        })),
+        Err(e) if is_unknown_method(&e) => Ok(None),
+        Err(e) => Err(describe(&e)),
     }
 }
 
@@ -1321,6 +1421,142 @@ mod tests {
             .starts_with("No se pudo hablar con el asistente"));
     }
 
+    // ── Errores de SetProvider ────────────────────────────────────────────────
+
+    #[test]
+    fn el_error_de_guardar_el_proveedor_es_una_frase_fija_por_nombre() {
+        let nombre = |kind: &str| format!("{ERROR_PREFIX}{kind}");
+        assert!(
+            describe_set_provider_error(&nombre("InvalidArgs")).contains("rechazó el proveedor")
+        );
+        assert_eq!(
+            describe_set_provider_error(&nombre("Unavailable")),
+            "El asistente no puede guardar el proveedor ahora."
+        );
+        assert_eq!(
+            describe_set_provider_error(&nombre(ASSISTANT_ACCESS_DENIED)),
+            "El asistente no le permite esta operación a esta aplicación."
+        );
+        assert_eq!(
+            describe_set_provider_error(&nombre("Otro")),
+            "El asistente no pudo guardar el proveedor."
+        );
+        // Fuera del espacio de nombres del asistente cae al mensaje general.
+        assert_eq!(
+            describe_set_provider_error("org.freedesktop.DBus.Error.NameHasNoOwner"),
+            "El asistente no está en ejecución."
+        );
+    }
+
+    #[test]
+    fn el_metodo_desconocido_se_reconoce_para_caer_en_el_aviso_de_actualizar() {
+        let mensaje = zbus5::message::Message::method_call("/", "SetProvider")
+            .unwrap()
+            .build(&())
+            .unwrap();
+        let desconocido = zbus5::Error::MethodError(
+            UNKNOWN_METHOD.try_into().unwrap(),
+            Some("no existe".into()),
+            mensaje.clone(),
+        );
+        assert!(is_unknown_method(&desconocido));
+        let otro = zbus5::Error::MethodError(
+            format!("{ERROR_PREFIX}InvalidArgs").try_into().unwrap(),
+            None,
+            mensaje,
+        );
+        assert!(!is_unknown_method(&otro));
+        assert!(PROVIDER_UNSUPPORTED.contains("actualizá vasak-assistant"));
+    }
+
+    #[test]
+    fn una_direccion_que_no_es_http_se_descarta_antes_de_hablar_con_el_servicio() {
+        // Falla en la validación local: no hace falta bus ni servicio.
+        let err = tauri::async_runtime::block_on(set_assistant_provider(
+            "openai".into(),
+            "ftp://api.ejemplo.com".into(),
+            "gpt-x".into(),
+            true,
+        ))
+        .unwrap_err();
+        assert_eq!(
+            err,
+            validate_provider_url("ftp://api.ejemplo.com").unwrap_err()
+        );
+    }
+
+    // ── Campos de SetProvider ─────────────────────────────────────────────────
+
+    #[test]
+    fn el_backend_del_proveedor_es_uno_conocido_o_vacio() {
+        for backend in ["ollama", "openai", "anthropic", "", "  openai  "] {
+            assert!(validate_provider_fields(backend, "m").is_ok(), "{backend}");
+        }
+        for backend in ["gemini", "OpenAI", "open ai", "openai\u{0}", "../openai"] {
+            let err = validate_provider_fields(backend, "m").unwrap_err();
+            assert_eq!(err, "El tipo de proveedor no es válido.", "{backend}");
+        }
+    }
+
+    #[test]
+    fn los_campos_validos_se_devuelven_recortados() {
+        assert_eq!(
+            validate_provider_fields("  openai ", "  gpt-4o-mini  ").unwrap(),
+            ("openai", "gpt-4o-mini")
+        );
+        // Vacío vale: el campo se omite y decide el servicio.
+        assert_eq!(validate_provider_fields("", "").unwrap(), ("", ""));
+    }
+
+    #[test]
+    fn el_modelo_tiene_un_tope_de_bytes() {
+        let justo = "m".repeat(MAX_PROVIDER_MODEL_BYTES);
+        assert!(validate_provider_fields("openai", &justo).is_ok());
+        let largo = "m".repeat(MAX_PROVIDER_MODEL_BYTES + 1);
+        let err = validate_provider_fields("openai", &largo).unwrap_err();
+        assert!(err.contains(&MAX_PROVIDER_MODEL_BYTES.to_string()), "{err}");
+        // El tope es en bytes, no en caracteres.
+        let multibyte = "ñ".repeat(MAX_PROVIDER_MODEL_BYTES / 2 + 1);
+        assert!(validate_provider_fields("openai", &multibyte).is_err());
+    }
+
+    #[test]
+    fn el_modelo_no_admite_caracteres_de_control() {
+        for model in ["gpt\n4", "gpt\t4", "gpt\u{0}4", "gpt\u{7f}4", "gpt\u{85}4"] {
+            let err = validate_provider_fields("openai", model).unwrap_err();
+            assert_eq!(
+                err, "El nombre del modelo tiene caracteres no válidos.",
+                "{model:?}"
+            );
+        }
+        // Los separadores de los ids reales sí valen.
+        for model in [
+            "meta/llama-3.1-8b-instruct",
+            "llama-3.3-70b:free",
+            "gemini-2.5-flash",
+        ] {
+            assert!(validate_provider_fields("openai", model).is_ok(), "{model}");
+        }
+    }
+
+    #[test]
+    fn un_backend_o_modelo_invalidos_se_descartan_antes_de_hablar_con_el_servicio() {
+        let sin_bus = |backend: &str, model: &str| {
+            tauri::async_runtime::block_on(set_assistant_provider(
+                backend.into(),
+                "https://api.ejemplo.com/v1".into(),
+                model.into(),
+                true,
+            ))
+            .unwrap_err()
+        };
+        assert_eq!(sin_bus("gemini", "m"), "El tipo de proveedor no es válido.");
+        assert_eq!(
+            sin_bus("openai", "a\nb"),
+            "El nombre del modelo tiene caracteres no válidos."
+        );
+    }
+
     // ── Memoria ───────────────────────────────────────────────────────────────
 
     fn memoria() -> AssistantMemoryStatus {
@@ -1764,8 +2000,15 @@ mod tests {
             assert!(rechazado(&clave), "{clave}");
             assert!(!clave.contains("SECRETISIMA"));
             assert!(rechazado(
-                &assistant_has_provider_key(url).await.unwrap_err()
+                &assistant_has_provider_key(url.clone()).await.unwrap_err()
             ));
+            // El proveedor se guarda y se lee por el mismo canal verificado.
+            assert!(rechazado(
+                &set_assistant_provider("openai".into(), url, "gpt-x".into(), true)
+                    .await
+                    .unwrap_err()
+            ));
+            assert!(rechazado(&get_assistant_provider().await.unwrap_err()));
             assert!(rechazado(&assistant_models().await.unwrap_err()));
             assert!(rechazado(&assistant_capabilities().await.unwrap_err()));
             assert!(rechazado(&assistant_status().await.unwrap_err()));

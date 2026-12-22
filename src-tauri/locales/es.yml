@@ -233,6 +233,31 @@ views:
       noModelList: No se pudo pedir la lista de modelos; escribí el nombre.
       restartNotice: Guardar reinicia el servicio y cierra las conversaciones abiertas.
       save: Guardar el modelo
+    provider:
+      title: Proveedor
+      description: Elegí con qué servicio responde Lince. Los de la nube piden una clave.
+      current: En uso
+      comingSoon: Próximamente
+      needsService: Encendé el asistente para elegir un proveedor.
+      outdated: "El servicio instalado no permite elegir el proveedor: actualizá vasak-assistant."
+      cloudNotice: "Las conversaciones salen de este equipo hacia {0}."
+      keyKept: La clave quedó guardada.
+      savedPending: Guardado, pendiente de reinicio
+      keyKeep: Ya hay una clave guardada; dejalo vacío para conservarla.
+      apply: Usar este proveedor
+      rejected: La configuración guardada del proveedor no es válida.
+      pickModel:
+        title: Elegí un modelo
+        hint: Elegí uno de la lista del proveedor antes de usar la nube. El del catálogo es sólo una sugerencia.
+        noList: No se pudo pedir la lista de modelos; escribí el nombre exacto.
+        use: Usar este modelo
+      restart:
+        title: Reiniciar el asistente
+        body: Para cambiar de proveedor hay que reiniciar el servicio y se cierran las conversaciones abiertas. ¿Reiniciar ahora?
+        confirm: Reiniciar
+        pending: El cambio se aplica cuando se reinicie el servicio.
+        now: Reiniciar ahora
+      advanced: Avanzado
     remoteNotice: "Las conversaciones salen de este equipo hacia {0}"
     key:
       label: Clave del proveedor

@@ -11,13 +11,14 @@ import { configBoolean } from '@/utils/config-values';
 export const DEFAULT_ASSISTANT_NAME = 'Lince';
 export const ASSISTANT_NAME_MAX = 32;
 
-export const ASSISTANT_PROVIDERS = ['ollama', 'openai'] as const;
+export const ASSISTANT_PROVIDERS = ['ollama', 'openai', 'anthropic'] as const;
 export type AssistantBackend = (typeof ASSISTANT_PROVIDERS)[number];
 
 /** Las URL que el demonio usa si la clave falta. */
 export const DEFAULT_URLS: Record<AssistantBackend, string> = {
 	ollama: 'http://127.0.0.1:11434',
 	openai: 'http://127.0.0.1:8080/v1',
+	anthropic: 'https://api.anthropic.com/v1',
 };
 
 export interface AssistantConfig {
@@ -40,7 +41,7 @@ export interface ModelDraft {
 	remote: boolean;
 }
 
-const isBackend = (value: unknown): value is AssistantBackend =>
+export const isBackend = (value: unknown): value is AssistantBackend =>
 	(ASSISTANT_PROVIDERS as readonly unknown[]).includes(value);
 
 const text = (value: unknown): string => (typeof value === 'string' ? value.trim() : '');

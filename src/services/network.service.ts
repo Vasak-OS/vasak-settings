@@ -42,12 +42,7 @@ export type VpnType =
 	| 'generic';
 
 export type VpnConnectionState =
-	| 'disconnected'
-	| 'connecting'
-	| 'connected'
-	| 'disconnecting'
-	| 'failed'
-	| 'unknown';
+	'disconnected' | 'connecting' | 'connected' | 'disconnecting' | 'failed' | 'unknown';
 
 export interface VpnProfile {
 	id: string;

@@ -23,10 +23,22 @@ import {
 	SettingRow,
 	SwitchRow,
 	TextInput,
+	ThemeIcon,
 } from '@vasakgroup/vue-libvasak';
-import { computed, onMounted } from 'vue';
+import { computed, onMounted, ref } from 'vue';
 import { useAssistantSettings } from '@/composables/useAssistantSettings';
-import { ASSISTANT_PROVIDERS, canSaveKey, DEFAULT_URLS } from '@/utils/assistant-config';
+import {
+	ASSISTANT_PROVIDERS,
+	canSaveKey,
+	DEFAULT_URLS,
+	isLoopbackHost,
+} from '@/utils/assistant-config';
+import {
+	ASSISTANT_PRESETS,
+	type AssistantPreset,
+	GENERIC_PRESET_ICON,
+	presetForUrl,
+} from '@/utils/assistant-presets';
 import {
 	type ConsentRow,
 	canClearMemory,
@@ -49,6 +61,7 @@ const settings = useAssistantSettings({
 	errorMemory: (reason) => t('views.assistant.memory.error').replace('{0}', () => reason),
 	errorConsent: (reason) => t('views.assistant.consent.error').replace('{0}', () => reason),
 	errorConsentRead: (reason) => t('views.assistant.consent.readError').replace('{0}', () => reason),
+	keyKept: () => t('views.assistant.provider.keyKept'),
 });
 const { unit, status, capabilities, models, hasKey, config, draft, busy } = settings;
 
@@ -80,10 +93,13 @@ const modeOptions = computed(() => [
 	{ value: 'local', label: t('views.assistant.model.local') },
 	{ value: 'remote', label: t('views.assistant.model.remote') },
 ]);
-const backendOptions = ASSISTANT_PROVIDERS.map((value) => ({
-	value,
-	label: value === 'ollama' ? 'Ollama' : 'OpenAI',
-}));
+// Anthropic espera el inicio de sesión (vasak-assistant#76): el demonio lo rechaza hoy.
+const backendOptions = ASSISTANT_PROVIDERS.filter((value) => value !== 'anthropic').map(
+	(value) => ({
+		value,
+		label: value === 'ollama' ? 'Ollama' : value === 'openai' ? 'OpenAI' : 'Anthropic',
+	})
+);
 
 /** Los modelos del proveedor, más el elegido si todavía no figura en la lista. */
 const modelOptions = computed(() => {
@@ -120,6 +136,43 @@ const keyState = computed(() => {
 	const bound = t('views.assistant.key.boundTo').replace('{0}', () => config.value.url);
 	return [state, why, bound].filter(Boolean).join(' · ');
 });
+
+// El preset abierto (con su clave a medias) y el que está en uso.
+const selected = ref<AssistantPreset | null>(null);
+const storedPreset = computed(() =>
+	settings.provider.value ? presetForUrl(settings.provider.value.url) : undefined
+);
+// Con un cambio guardado y sin reiniciar el servicio sigue con el anterior: no está «en uso».
+const activePreset = computed(() =>
+	settings.restartPending.value ? undefined : storedPreset.value
+);
+const savedPreset = computed(() =>
+	settings.restartPending.value ? storedPreset.value : undefined
+);
+const outdatedDaemon = computed(() => settings.provider.value === null);
+const presetBusy = computed(() => busy.value || !unit.value?.active || outdatedDaemon.value);
+const cloudHost = (preset: AssistantPreset): string => {
+	try {
+		return new URL(preset.url).host;
+	} catch {
+		return preset.url;
+	}
+};
+const needsCloudNotice = (preset: AssistantPreset): boolean =>
+	preset.allowRemote && !isLoopbackHost(preset.url);
+const pickPreset = (preset: AssistantPreset) => {
+	if (!preset.enabled) return;
+	settings.keyDraft.value = '';
+	selected.value = selected.value?.id === preset.id ? null : preset;
+};
+const applyPreset = async () => {
+	if (!selected.value) return;
+	await settings.selectPreset(selected.value, settings.keyDraft.value);
+	if (!settings.error.value) selected.value = null;
+};
+const pendingModelOptions = computed(() =>
+	(models.value ?? []).map((name) => ({ valor: name, etiqueta: name }))
+);
 
 onMounted(settings.refresh);
 </script>
@@ -181,7 +234,135 @@ onMounted(settings.refresh);
 				</div>
 			</ConfigSection>
 
-			<ConfigSection :title="t('views.assistant.model.title')" class="@lg:col-span-2">
+			<ConfigSection
+				:title="t('views.assistant.provider.title')"
+				:description="t('views.assistant.provider.description')"
+				class="@lg:col-span-2"
+			>
+				<div class="flex flex-col gap-4">
+					<AlertMessage v-if="settings.provider.value === null" tone="warning">
+						{{ t('views.assistant.provider.outdated') }}
+					</AlertMessage>
+					<AlertMessage v-else-if="!unit?.active" tone="info">
+						{{ t('views.assistant.provider.needsService') }}
+					</AlertMessage>
+					<AlertMessage v-if="settings.providerErrors.value.length" tone="error">
+						{{ t('views.assistant.provider.rejected') }}
+						<span v-for="key in settings.providerErrors.value" :key="key" class="block">{{ t(key) }}</span>
+					</AlertMessage>
+					<AlertMessage v-if="settings.restartPending.value" tone="info">
+						<span class="flex min-w-0 flex-wrap items-center gap-2">
+							<span class="min-w-0">{{ t('views.assistant.provider.restart.pending') }}</span>
+							<ActionButton
+								:label="t('views.assistant.provider.restart.now')"
+								variant="secondary"
+								:disabled="busy"
+								@click="settings.askRestart()"
+							/>
+						</span>
+					</AlertMessage>
+
+					<ul class="m-0 grid list-none grid-cols-1 gap-2 p-0 @md:grid-cols-2 @2xl:grid-cols-3">
+						<li v-for="preset in ASSISTANT_PRESETS" :key="preset.id" class="min-w-0">
+							<button
+								type="button"
+								class="flex min-h-12 w-full min-w-0 items-center gap-3 rounded-corner-m border border-ui-border bg-ui-surface/70 px-3 py-2 text-left shadow-surface-xs transition-colors hover:bg-ui-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ui-focus disabled:cursor-not-allowed disabled:opacity-60 disabled:hover:bg-ui-surface/70"
+								:class="selected?.id === preset.id || activePreset?.id === preset.id ? 'border-primary bg-primary/10' : ''"
+								:aria-pressed="selected?.id === preset.id"
+								:disabled="!preset.enabled || presetBusy"
+								@click="pickPreset(preset)"
+							>
+								<ThemeIcon
+									:name="preset.icon"
+									:fallbacks="[GENERIC_PRESET_ICON]"
+									:type="preset.iconType"
+									:size="20"
+								/>
+								<span class="min-w-0 flex-1 truncate text-sm font-medium">{{ preset.label }}</span>
+								<Badge
+									v-if="!preset.enabled"
+									tone="neutral"
+									:label="t('views.assistant.provider.comingSoon')"
+								/>
+								<Badge
+									v-else-if="savedPreset?.id === preset.id"
+									tone="warning"
+									:label="t('views.assistant.provider.savedPending')"
+								/>
+								<Badge
+									v-else-if="activePreset?.id === preset.id"
+									tone="success"
+									:label="t('views.assistant.provider.current')"
+								/>
+							</button>
+						</li>
+					</ul>
+
+					<div v-if="selected" class="flex flex-col gap-3 rounded-corner-m border border-ui-border bg-ui-surface/70 p-3">
+						<AlertMessage v-if="needsCloudNotice(selected)" tone="warning">
+							{{ t('views.assistant.provider.cloudNotice').replace('{0}', () => cloudHost(selected as AssistantPreset)) }}
+						</AlertMessage>
+						<FormGroup
+							v-if="selected.auth === 'key'"
+							:label="t('views.assistant.key.label')"
+							:help="t('views.assistant.provider.keyKeep')"
+							v-slot="{ id, describedBy }"
+						>
+							<PasswordField
+								:id="id"
+								v-model="settings.keyDraft.value"
+								:described-by="describedBy"
+								:placeholder="t('views.assistant.key.placeholder')"
+								autocomplete="new-password"
+								:disabled="presetBusy"
+							/>
+						</FormGroup>
+						<div>
+							<ActionButton
+								:label="t('views.assistant.provider.apply')"
+								:disabled="presetBusy"
+								@click="applyPreset()"
+							/>
+						</div>
+					</div>
+
+					<div
+						v-if="settings.modelPending.value && !settings.restartPending.value"
+						class="flex flex-col gap-3 rounded-corner-m border border-primary/40 bg-primary/5 p-3"
+					>
+						<p class="m-0 text-sm font-medium">{{ t('views.assistant.provider.pickModel.title') }}</p>
+						<p class="m-0 text-sm text-tx-muted">{{ t('views.assistant.provider.pickModel.hint') }}</p>
+						<FormGroup :label="t('views.assistant.model.name')" v-slot="{ id, describedBy }">
+							<SearchSelect
+								v-if="models"
+								v-model="settings.modelChoice.value"
+								:options="pendingModelOptions"
+								:label="t('views.assistant.model.name')"
+								:button-id="id"
+								:disabled="presetBusy"
+							/>
+							<template v-else>
+								<TextInput
+									:id="id"
+									v-model="settings.modelChoice.value"
+									:described-by="describedBy"
+									:disabled="presetBusy"
+								/>
+								<p class="mt-1 text-sm text-tx-muted">{{ t('views.assistant.provider.pickModel.noList') }}</p>
+							</template>
+						</FormGroup>
+						<div>
+							<ActionButton
+								:label="t('views.assistant.provider.pickModel.use')"
+								:disabled="presetBusy || !settings.modelChoice.value.trim()"
+								@click="settings.selectModel()"
+							/>
+						</div>
+					</div>
+				</div>
+			</ConfigSection>
+
+			<ConfigSection :title="t('views.assistant.provider.advanced')" class="@lg:col-span-2">
 				<div class="flex flex-col gap-4">
 					<SettingRow :label="t('views.assistant.model.mode')">
 						<SegmentedControl
@@ -373,6 +554,23 @@ onMounted(settings.refresh);
 					/>
 				</div>
 			</ConfigSection>
+
+			<Dialog :open="settings.confirmingRestart.value" @update:open="(open: boolean) => { if (!open) settings.cancelRestart(); }">
+				<DialogContent size="md">
+					<DialogHeader close-style="label" :close-label="t('common.close')">
+						<DialogTitle>{{ t('views.assistant.provider.restart.title') }}</DialogTitle>
+						<DialogDescription>{{ t('views.assistant.provider.restart.body') }}</DialogDescription>
+					</DialogHeader>
+					<div class="mt-4 flex flex-wrap justify-end gap-2">
+						<ActionButton :label="t('common.cancel')" variant="secondary" @click="settings.cancelRestart()" />
+						<ActionButton
+							:label="t('views.assistant.provider.restart.confirm')"
+							:disabled="busy"
+							@click="settings.confirmRestart()"
+						/>
+					</div>
+				</DialogContent>
+			</Dialog>
 
 			<Dialog :open="settings.confirmingClear.value" @update:open="(open: boolean) => { if (!open) settings.cancelClear(); }">
 				<DialogContent size="md">

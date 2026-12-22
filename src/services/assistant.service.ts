@@ -63,6 +63,26 @@ export const assistantHasProviderKey = (url: string): Promise<boolean | null> =>
 export const setAssistantProviderKey = (url: string, key: string): Promise<void> =>
 	invoke<void>('set_assistant_provider_key', { url, key });
 
+/** El proveedor guardado por el demonio (`provider.json`), tal cual y sin secretos. */
+export interface AssistantProvider {
+	backend: string;
+	url: string;
+	model: string;
+	allowRemote: boolean;
+}
+
+/** Guarda el proveedor; cadena vacía omite el campo. El demonio valida y puede rechazar. */
+export const setAssistantProvider = (
+	backend: string,
+	url: string,
+	model: string,
+	allowRemote: boolean
+): Promise<void> => invoke<void>('set_assistant_provider', { backend, url, model, allowRemote });
+
+/** El proveedor guardado; `null` si el demonio es viejo y no tiene `GetProvider`. */
+export const getAssistantProvider = (): Promise<AssistantProvider | null> =>
+	invoke<AssistantProvider | null>('get_assistant_provider');
+
 /** Cómo está la memoria del asistente; `bytes` es lo que ocupa en disco. */
 export interface AssistantMemoryStatus {
 	enabled: boolean;
