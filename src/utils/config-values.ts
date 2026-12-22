@@ -941,3 +941,110 @@ export function writeLockSettings(config: Record<string, unknown>, settings: Loc
 		notifications: settings.showNotifications,
 	};
 }
+
+// --- Prefijos del lanzador (sección `launcher.prefixes`, vasak-prism#85) ---
+
+/**
+ * Los seis prefijos del lanzador, tal como los nombra `vasak.conf`.
+ *
+ * Tres toman la consulta entera (`shell`, `web`, `emoji`) y tres acotan con una
+ * letra y un espacio (`apps`, `files`, `windows`). El lanzador (`vasak-prism`)
+ * los lee de esta misma sección; esta pantalla sólo los edita.
+ */
+export interface LauncherPrefixes {
+	shell: string;
+	web: string;
+	emoji: string;
+	apps: string;
+	files: string;
+	windows: string;
+}
+
+/** Las claves, en el orden en que la pantalla las muestra. */
+export const LAUNCHER_PREFIX_KEYS = ['shell', 'web', 'emoji', 'apps', 'files', 'windows'] as const;
+
+export type LauncherPrefixKey = (typeof LAUNCHER_PREFIX_KEYS)[number];
+
+/**
+ * Los de fábrica: los mismos que el lanzador usa cuando la clave falta, para
+ * que esta pantalla muestre lo que de verdad está en efecto.
+ */
+export const DEFAULT_LAUNCHER_PREFIXES: LauncherPrefixes = {
+	shell: '>',
+	web: '?',
+	emoji: ':',
+	apps: 'a',
+	files: 'f',
+	windows: 'w',
+};
+
+function launcherPrefixesSection(config: unknown): Record<string, unknown> | undefined {
+	const launcher =
+		config && typeof config === 'object'
+			? ((config as Record<string, unknown>).launcher as Record<string, unknown> | undefined)
+			: undefined;
+	return launcher && typeof launcher === 'object'
+		? (launcher.prefixes as Record<string, unknown> | undefined)
+		: undefined;
+}
+
+/**
+ * El prefijo de una clave: el **primer carácter** de la cadena del archivo, o
+ * el de fábrica.
+ *
+ * Se queda con el primer carácter y no con la cadena entera porque el lanzador
+ * usa prefijos de un carácter: así la pantalla muestra lo que el lanzador va a
+ * usar aunque el archivo, editado a mano, traiga algo más largo. No comprueba
+ * que no choquen con los demás: esa regla vive en el lanzador (Rust), no acá.
+ */
+function readLauncherPrefix(
+	section: Record<string, unknown> | undefined,
+	key: LauncherPrefixKey
+): string {
+	const stored = section?.[key];
+	if (typeof stored === 'string') {
+		const first = [...stored][0];
+		if (first && first.trim() !== '') return first;
+	}
+	return DEFAULT_LAUNCHER_PREFIXES[key];
+}
+
+/** Los prefijos del archivo, leídos tolerante; cada clave que falta, de fábrica. */
+export function readLauncherPrefixes(config: unknown): LauncherPrefixes {
+	const section = launcherPrefixesSection(config);
+	return {
+		shell: readLauncherPrefix(section, 'shell'),
+		web: readLauncherPrefix(section, 'web'),
+		emoji: readLauncherPrefix(section, 'emoji'),
+		apps: readLauncherPrefix(section, 'apps'),
+		files: readLauncherPrefix(section, 'files'),
+		windows: readLauncherPrefix(section, 'windows'),
+	};
+}
+
+/**
+ * Deja la sección `launcher.prefixes` con los prefijos elegidos.
+ *
+ * Conserva el resto de `launcher` y de `prefixes` con `...previous`, como el
+ * resto de las pantallas: `writeConfig` escribe el objeto tal cual, sin releer
+ * ni fusionar, así que quien guarda debe pasar una configuración recién leída.
+ */
+export function writeLauncherPrefixes(
+	config: Record<string, unknown>,
+	prefixes: LauncherPrefixes
+): void {
+	const launcher = (config.launcher as Record<string, unknown> | undefined) ?? {};
+	const previous = (launcher.prefixes as Record<string, unknown> | undefined) ?? {};
+	config.launcher = {
+		...launcher,
+		prefixes: {
+			...previous,
+			shell: prefixes.shell,
+			web: prefixes.web,
+			emoji: prefixes.emoji,
+			apps: prefixes.apps,
+			files: prefixes.files,
+			windows: prefixes.windows,
+		},
+	};
+}

@@ -38,6 +38,7 @@ sidebar:
     home: Home
     shortcuts: Shortcuts
     defaultApps: Default applications
+    launcher: Launcher
     appearanceTheme: Theme
     appearanceFonts: Fonts
     appearanceCursor: Cursor
@@ -1038,6 +1039,39 @@ views:
     pinnedNoApps: No more applications to add.
     pinnedReorder: Reorder by dragging
     pinnedRemove: Remove {0}
+  launcher:
+    title: Launcher
+    description: The prefixes the launcher uses to decide which provider your text goes to.
+    applyChanges: Apply Changes
+    loading: Loading configuration...
+    errorLoading: 'Error loading the launcher configuration: {0}'
+    errorSaving: 'Error saving the launcher configuration: {0}'
+    saved: Launcher prefixes saved
+    collisionHint: >-
+      Each prefix must be different. If two match, the launcher falls back to the
+      defaults. The change takes effect next time you open the launcher.
+    providerPrefixes: Provider prefixes
+    providerPrefixesHint: >-
+      Starting with one of these sends the whole query to that provider and
+      nothing else.
+    scopePrefixes: Scoping prefixes
+    scopePrefixesHint: >-
+      A letter and a space narrow the search to a single provider. Doubling the
+      letter searches for the literal text.
+    prefixes:
+      shell: Shell
+      web: Web search
+      emoji: Emoji
+      apps: Applications
+      files: Files
+      windows: Windows
+    hints:
+      shell: Sends the text to the shell.
+      web: Searches the web.
+      emoji: Searches emoji by name.
+      apps: Narrows to applications.
+      files: Narrows to files.
+      windows: Narrows to open windows.
   startMenu:
     title: Start menu
     description: What shape the desktop menu has and what it shows.

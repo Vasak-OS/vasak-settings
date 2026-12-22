@@ -15,6 +15,11 @@ const routes = [
 		component: () => import('@/views/DefaultAppsView.vue'),
 	},
 	{
+		path: '/launcher',
+		name: 'launcher',
+		component: () => import('@/views/LauncherView.vue'),
+	},
+	{
 		path: '/appearance-theme',
 		name: 'appearance-theme',
 		component: () => import('@/views/AppearanceThemeView.vue'),

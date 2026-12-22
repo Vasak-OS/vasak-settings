@@ -1,0 +1,114 @@
+<script lang="ts" setup>
+/**
+ * Los prefijos del lanzador (`vasak-prism`).
+ *
+ * Edita la sección `launcher.prefixes` de `vasak.conf`: los seis prefijos con
+ * que el lanzador decide a qué proveedor va lo escrito. El lanzador los lee de
+ * las mismas claves; esta pantalla sólo los escribe.
+ *
+ * Al guardar se relee la configuración y se conserva el resto (`...previous`),
+ * como en el resto de las pantallas: `writeConfig` escribe el objeto tal cual.
+ *
+ * La regla de que dos prefijos no choquen **no está acá**: vive en el lanzador,
+ * en Rust, que es por donde pasan todos. Si dos coinciden, el lanzador usa los
+ * de fábrica; la ayuda del formulario lo dice.
+ */
+import { readConfig, useConfigStore, writeConfig } from '@vasakgroup/plugin-config-manager';
+import { useI18n } from '@vasakgroup/tauri-plugin-i18n';
+import { AlertMessage, EmptyState, PageHeader } from '@vasakgroup/vue-libvasak';
+import { onMounted, ref } from 'vue';
+import LauncherPrefixes from '@/components/launcher/LauncherPrefixes.vue';
+import {
+	DEFAULT_LAUNCHER_PREFIXES,
+	type LauncherPrefixes as LauncherPrefixesModel,
+	readLauncherPrefixes,
+	writeLauncherPrefixes,
+} from '@/utils/config-values';
+
+const { t } = useI18n();
+
+const configStore = ref<any>(null);
+const loading = ref(true);
+const saving = ref(false);
+const error = ref('');
+const successMessage = ref('');
+
+const prefixes = ref<LauncherPrefixesModel>({ ...DEFAULT_LAUNCHER_PREFIXES });
+
+onMounted(async () => {
+	try {
+		configStore.value = useConfigStore();
+		await configStore.value.loadConfig();
+		const vskConfig = await readConfig();
+		prefixes.value = readLauncherPrefixes(vskConfig);
+	} catch (err) {
+		error.value = t('views.launcher.errorLoading').replace('{0}', String(err));
+	} finally {
+		loading.value = false;
+	}
+});
+
+const saveConfig = async () => {
+	saving.value = true;
+	error.value = '';
+	successMessage.value = '';
+
+	try {
+		// Se relee justo antes de escribir, no se guarda la copia de la carga:
+		// entre medio pudieron cambiar claves que esta pantalla no edita, y
+		// `writeConfig` escribe el objeto tal cual. `writeLauncherPrefixes`
+		// conserva el resto sobre la copia fresca.
+		const latest = await readConfig();
+		if (!latest) throw new Error('configuración no disponible');
+
+		writeLauncherPrefixes(latest as unknown as Record<string, unknown>, prefixes.value);
+		await writeConfig(latest);
+
+		// El lanzador relee los prefijos en su próxima sesión: un cambio vale la
+		// vez siguiente que se abre, como las secciones de la configuración.
+		successMessage.value = t('views.launcher.saved');
+		setTimeout(() => {
+			successMessage.value = '';
+		}, 3000);
+	} catch (err) {
+		error.value = t('views.launcher.errorSaving').replace('{0}', String(err));
+	} finally {
+		saving.value = false;
+	}
+};
+</script>
+
+<template>
+	<div class="flex min-h-full flex-col gap-4">
+		<PageHeader
+			size="lg"
+			:eyebrow="t('sidebar.general')"
+			:title="t('views.launcher.title')"
+			:description="t('views.launcher.description')"
+		>
+			<template #actions>
+				<button
+					v-if="!loading"
+					type="button"
+					class="w-fit rounded-corner-m border border-ui-border bg-ui-surface/70 px-4 py-2 text-sm font-medium hover:bg-ui-surface disabled:opacity-50"
+					:disabled="saving"
+					@click="saveConfig"
+				>
+					{{ saving ? t('common.saving') : t('views.launcher.applyChanges') }}
+				</button>
+			</template>
+		</PageHeader>
+
+		<EmptyState icon="" size="sm" bordered v-if="loading" :title="t('views.launcher.loading')" />
+
+		<div v-else class="flex flex-col gap-4 pb-4">
+			<AlertMessage v-if="error" tone="error">{{ error }}</AlertMessage>
+
+			<AlertMessage v-if="successMessage" tone="success">{{ successMessage }}</AlertMessage>
+
+			<AlertMessage tone="info">{{ t('views.launcher.collisionHint') }}</AlertMessage>
+
+			<LauncherPrefixes v-model="prefixes" />
+		</div>
+	</div>
+</template>
