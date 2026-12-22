@@ -1,7 +1,7 @@
 {
 	"name": "vasak-settings",
 	"private": true,
-	"version": "0.74.1",
+	"version": "0.74.2",
 	"type": "module",
 	"scripts": {
 		"dev": "bunx --bun vite",
@@ -36,7 +36,7 @@
 		"vue-router": "^5.7.6"
 	},
 	"devDependencies": {
-		"@biomejs/biome": "^2.6.11",
+		"@biomejs/biome": "^2.6.12",
 		"@happy-dom/global-registrator": "^20.14.6",
 		"@tailwindcss/postcss": "^4.3.5",
 		"@tauri-apps/cli": "~2.12.6",

@@ -5479,9 +5479,9 @@ checksum = "ba73ea9cf16a25df0c8caa16c51acb937d5712a8429db78a3ee29d5dcacd3a65"
 
 [[package]]
 name = "vasak-assistant-protocol"
-version = "0.3.39"
+version = "0.3.42"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2d777126dc169f34fdfb105f387e55dc06418e649dfe5f0d2bfea21b9d88714a"
+checksum = "f137b3a7e6ee259bba344f97e6b29989209440a9bb3751ee10b1971fd32e74bd"
 dependencies = [
  "serde",
  "zbus 5.19.0",
@@ -5519,7 +5519,7 @@ dependencies = [
 
 [[package]]
 name = "vasak-settings"
-version = "0.74.1"
+version = "0.74.2"
 dependencies = [
  "base64 0.23.1",
  "chrono",

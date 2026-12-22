@@ -258,6 +258,16 @@ views:
         pending: El cambio se aplica cuando se reinicie el servicio.
         now: Reiniciar ahora
       advanced: Avanzado
+    session:
+      label: Sesión de Claude
+      login: Iniciar sesión con Claude
+      loggingIn: Iniciando sesión…
+      active: Sesión iniciada
+      missing: Sin sesión
+      unavailable: "No disponible: instalá ant o actualizá vasak-assistant"
+      unavailableHint: Para entrar con Claude hace falta la herramienta ant y un vasak-assistant actualizado.
+      hint: Se abre el navegador para que inicies sesión con tu cuenta de Claude. No hace falta pegar ninguna clave.
+      error: "No se pudo iniciar sesión: {0}"
     remoteNotice: "Las conversaciones salen de este equipo hacia {0}"
     key:
       label: Clave del proveedor
