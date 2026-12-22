@@ -258,6 +258,16 @@ views:
         pending: The change applies when the service restarts.
         now: Restart now
       advanced: Advanced
+    session:
+      label: Claude session
+      login: Sign in with Claude
+      loggingIn: Signing in…
+      active: Signed in
+      missing: Not signed in
+      unavailable: "Unavailable: install ant or update vasak-assistant"
+      unavailableHint: Signing in with Claude needs the ant tool and an up-to-date vasak-assistant.
+      hint: Your browser opens so you can sign in with your Claude account. You do not need to paste any key.
+      error: "Could not sign in: {0}"
     remoteNotice: "Conversations leave this computer for {0}"
     key:
       label: Provider key
