@@ -1085,7 +1085,10 @@ function launcherSnippetsSection(config: unknown): Record<string, unknown> | und
  */
 export function readLauncherSnippets(config: unknown): LauncherSnippets {
 	const section = launcherSnippetsSection(config);
-	if (!section || typeof section !== 'object') return [];
+	// Una lista pasa el `typeof === 'object'`, pero no es un objeto de
+	// fragmentos: `Object.entries` la volvería disparadores «0», «1»… El lanzador
+	// (Rust) también la rechaza con `as_object()`, así que acá se hace igual.
+	if (!section || typeof section !== 'object' || Array.isArray(section)) return [];
 
 	return Object.entries(section)
 		.filter(([trigger, expansion]) => trigger.trim() !== '' && typeof expansion === 'string')
@@ -1106,7 +1109,10 @@ export function writeLauncherSnippets(
 	snippets: LauncherSnippets
 ): void {
 	const launcher = (config.launcher as Record<string, unknown> | undefined) ?? {};
-	const next: Record<string, string> = {};
+	// Sin prototipo: un disparador `__proto__` sobre un `{}` normal no crea una
+	// propiedad propia y el fragmento se perdería al guardar. Con el prototipo
+	// nulo, cualquier disparador se guarda como un dato más.
+	const next: Record<string, string> = Object.create(null);
 	for (const { trigger, expansion } of snippets) {
 		const key = trigger.trim();
 		if (key === '') continue;

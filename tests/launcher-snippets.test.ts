@@ -21,6 +21,11 @@ describe('readLauncherSnippets', () => {
 		expect(readLauncherSnippets({ launcher: { snippets: 7 } })).toEqual([]);
 	});
 
+	test('una lista en lugar de un objeto no da disparadores «0», «1»', () => {
+		expect(readLauncherSnippets({ launcher: { snippets: ['a', 'b'] } })).toEqual([]);
+		expect(readLauncherSnippets(JSON.parse('{"launcher":{"snippets":["a","b"]}}'))).toEqual([]);
+	});
+
 	test('las entradas cuyo valor no es texto se saltean y las de texto se conservan', () => {
 		const config = {
 			launcher: {
@@ -80,6 +85,25 @@ describe('writeLauncherSnippets', () => {
 			otra: 1,
 			launcher: { prefixes: { shell: '$' }, extra: true, snippets: { nuevo: 'y' } },
 		});
+	});
+
+	test('un disparador __proto__ se guarda como propiedad propia y no pierde los demás', () => {
+		const config: Record<string, unknown> = {};
+		writeLauncherSnippets(config, [
+			{ trigger: 'dir', expansion: 'Calle 1' },
+			{ trigger: '__proto__', expansion: 'raro' },
+		]);
+		const saved = (config.launcher as { snippets: Record<string, string> }).snippets;
+		expect(Object.hasOwn(saved, '__proto__')).toBe(true);
+		expect(Object.getOwnPropertyDescriptor(saved, '__proto__')?.value).toBe('raro');
+		expect(saved.dir).toBe('Calle 1');
+
+		// Pasa por JSON como en el guardado real y se recupera al leer.
+		const reloaded = JSON.parse(JSON.stringify(config));
+		expect(readLauncherSnippets(reloaded)).toEqual([
+			{ trigger: '__proto__', expansion: 'raro' },
+			{ trigger: 'dir', expansion: 'Calle 1' },
+		]);
 	});
 
 	test('quitar todos deja un objeto vacío y no borra el resto de launcher', () => {
