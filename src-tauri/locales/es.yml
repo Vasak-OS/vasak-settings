@@ -38,6 +38,7 @@ sidebar:
     home: Inicio
     shortcuts: Atajos
     defaultApps: Aplicaciones por defecto
+    launcher: Lanzador
     appearanceTheme: Tema
     appearanceFonts: Fuentes
     appearanceCursor: Cursor
@@ -1066,6 +1067,39 @@ views:
     pinnedNoApps: No hay más aplicaciones para agregar.
     pinnedReorder: Reordenar, arrastrando
     pinnedRemove: Quitar {0}
+  launcher:
+    title: Lanzador
+    description: Los prefijos con que el lanzador decide a qué proveedor va lo que escribís.
+    applyChanges: Aplicar Cambios
+    loading: Cargando configuración...
+    errorLoading: 'Error cargando la configuración del lanzador: {0}'
+    errorSaving: 'Error guardando la configuración del lanzador: {0}'
+    saved: Prefijos del lanzador guardados
+    collisionHint: >-
+      Cada prefijo tiene que ser distinto. Si dos coinciden, el lanzador usa los
+      de fábrica. El cambio vale la próxima vez que abrís el lanzador.
+    providerPrefixes: Prefijos de proveedor
+    providerPrefixesHint: >-
+      Al empezar con uno de estos, lo escrito va entero a ese proveedor y a nadie
+      más.
+    scopePrefixes: Prefijos que acotan
+    scopePrefixesHint: >-
+      Una letra y un espacio acotan la búsqueda a un solo proveedor. Doblar la
+      letra busca el texto tal cual.
+    prefixes:
+      shell: Shell
+      web: Búsqueda web
+      emoji: Emojis
+      apps: Aplicaciones
+      files: Archivos
+      windows: Ventanas
+    hints:
+      shell: Manda lo escrito a la shell.
+      web: Busca en la web.
+      emoji: Busca emojis por nombre.
+      apps: Acota a las aplicaciones.
+      files: Acota a los archivos.
+      windows: Acota a las ventanas abiertas.
   startMenu:
     title: Menú de inicio
     description: Qué forma tiene el menú del escritorio y qué muestra.
