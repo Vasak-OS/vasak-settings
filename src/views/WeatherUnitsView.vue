@@ -15,7 +15,8 @@ import WeatherUnitsControls from '@/components/weather/WeatherUnitsControls.vue'
 import { useWeatherUnitsSettings } from '@/composables/useWeatherUnitsSettings';
 
 const { t } = useI18n();
-const { units, saving, error, load, setTemperature, setWindSpeed } = useWeatherUnitsSettings();
+const { units, loaded, saving, error, load, setTemperature, setWindSpeed } =
+	useWeatherUnitsSettings();
 
 onMounted(load);
 </script>
@@ -35,6 +36,7 @@ onMounted(load);
 			<WeatherUnitsControls
 				:units="units"
 				:saving="saving"
+				:loaded="loaded"
 				@update:temperature="setTemperature"
 				@update:wind-speed="setWindSpeed"
 			/>

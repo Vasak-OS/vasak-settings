@@ -55,20 +55,29 @@ export function useWeatherUnitsSettings(deps: Partial<WeatherUnitsDeps> = {}) {
 	}
 
 	/**
-	 * Cambia una clave de la sección `weather` y lo deja escrito. Si falla, el
-	 * desplegable vuelve a donde estaba: no se muestra un valor que no se guardó.
+	 * Cambia **sólo** la clave tocada de la sección `weather` y lo deja escrito.
+	 *
+	 * Parte de lo que hay en disco —relee y mezcla el cambio sobre
+	 * `readWeatherUnits(config)`, no sobre lo que muestra la página—, así que no
+	 * pisa la otra unidad si otra ventana la cambió desde que se abrió la sección,
+	 * ni reescribe el valor de fábrica tras una lectura inicial fallida. Es el
+	 * mismo criterio que el resto de los `set*` del proyecto (ver «Modo juego»).
+	 * Si falla, el desplegable vuelve a donde estaba: no se muestra un valor que
+	 * no se guardó.
 	 */
-	async function save(next: WeatherUnits): Promise<void> {
+	async function save(patch: Partial<WeatherUnits>): Promise<void> {
 		const previous = units.value;
-		units.value = next;
+		units.value = { ...units.value, ...patch };
 		saving.value = true;
 		error.value = '';
 		try {
 			const config = await read();
 			if (!config) throw new Error('no se pudo leer la configuración');
 			const record = config as unknown as Record<string, unknown>;
-			writeWeatherUnits(record, next);
+			const merged = { ...readWeatherUnits(config), ...patch };
+			writeWeatherUnits(record, merged);
 			await write(config);
+			units.value = merged;
 		} catch (err) {
 			units.value = previous;
 			error.value = String(err);
@@ -77,10 +86,8 @@ export function useWeatherUnitsSettings(deps: Partial<WeatherUnitsDeps> = {}) {
 		}
 	}
 
-	const setTemperature = (temperature: TemperatureUnit): Promise<void> =>
-		save({ ...units.value, temperature });
-	const setWindSpeed = (wind_speed: WindSpeedUnit): Promise<void> =>
-		save({ ...units.value, wind_speed });
+	const setTemperature = (temperature: TemperatureUnit): Promise<void> => save({ temperature });
+	const setWindSpeed = (wind_speed: WindSpeedUnit): Promise<void> => save({ wind_speed });
 
 	return { units, loaded, saving, error, load, setTemperature, setWindSpeed };
 }

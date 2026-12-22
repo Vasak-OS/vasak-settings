@@ -20,6 +20,9 @@ import {
 const props = defineProps<{
 	units: WeatherUnits;
 	saving: boolean;
+	/** Hasta que la lectura inicial termina, los desplegables van bloqueados: un
+	 * clic antes de leer podría quedar pisado por el resultado de esa lectura. */
+	loaded: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -58,7 +61,7 @@ const windSpeed = computed({
 				v-model="temperature"
 				:label="t('views.weatherUnits.temperature')"
 				:options="temperatureOptions"
-				:disabled="saving"
+				:disabled="!loaded || saving"
 				class="w-48 shrink-0"
 			/>
 		</div>
@@ -68,7 +71,7 @@ const windSpeed = computed({
 				v-model="windSpeed"
 				:label="t('views.weatherUnits.windSpeed')"
 				:options="windSpeedOptions"
-				:disabled="saving"
+				:disabled="!loaded || saving"
 				class="w-48 shrink-0"
 			/>
 		</div>
