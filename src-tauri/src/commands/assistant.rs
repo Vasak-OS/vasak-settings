@@ -52,6 +52,16 @@ pub const MAX_PROVIDER_KEY_BYTES: usize = 4096;
 
 // ── Tipos ─────────────────────────────────────────────────────────────────────
 
+/// El proveedor guardado por el servicio, sin secretos.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AssistantProvider {
+    pub backend: String,
+    pub url: String,
+    pub model: String,
+    pub allow_remote: bool,
+}
+
 /// Cómo está la unidad de usuario del asistente.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -340,6 +350,24 @@ pub fn describe_set_key_error(name: &str) -> String {
         }
         Some("InvalidArgs") => "La dirección o la clave no son válidas.".into(),
         Some(_) => "El asistente no pudo guardar la clave.".into(),
+        None => describe_service_error(name, None),
+    }
+}
+
+/// El error de `SetProvider` en una frase fija, sólo por su nombre. El motivo
+/// que da el servicio no se reenvía: el contrato dice que no lleva secretos,
+/// pero la frase fija no depende de eso.
+pub fn describe_set_provider_error(name: &str) -> String {
+    match name.strip_prefix(ERROR_PREFIX) {
+        Some("InvalidArgs") => {
+            "El asistente rechazó el proveedor: revisá la dirección, el modelo y el permiso para proveedores remotos."
+                .into()
+        }
+        Some("Unavailable") => "El asistente no puede guardar el proveedor ahora.".into(),
+        Some(ASSISTANT_ACCESS_DENIED) => {
+            "El asistente no le permite esta operación a esta aplicación.".into()
+        }
+        Some(_) => "El asistente no pudo guardar el proveedor.".into(),
         None => describe_service_error(name, None),
     }
 }
@@ -695,6 +723,54 @@ pub async fn set_assistant_provider_key(url: String, key: String) -> Result<(), 
             Some((name, _)) => describe_set_key_error(name),
             None => "No se pudo hablar con el asistente para guardar la clave.".into(),
         }),
+    }
+}
+
+const PROVIDER_UNSUPPORTED: &str =
+    "El servicio instalado no permite elegir el proveedor: actualizá vasak-assistant.";
+
+/// Guarda el proveedor en el servicio (`provider.json`). Cadena vacía: el campo
+/// se omite. El servicio valida; acá sólo se descarta lo que no podría ser una
+/// dirección.
+#[tauri::command]
+pub async fn set_assistant_provider(
+    backend: String,
+    url: String,
+    model: String,
+    allow_remote: bool,
+) -> Result<(), String> {
+    let (backend, model) = (backend.trim(), model.trim());
+    let url = url.trim();
+    let url = if url.is_empty() {
+        url
+    } else {
+        validate_provider_url(url)?
+    };
+    let body = (backend, url, model, allow_remote);
+    let label_url = (!url.is_empty()).then_some(url);
+    match assistant_call::<_, ()>("SetProvider", label_url, &body).await? {
+        Ok(()) => Ok(()),
+        Err(e) if is_unknown_method(&e) => Err(PROVIDER_UNSUPPORTED.into()),
+        Err(e) => Err(match error_parts(&e) {
+            Some((name, _)) => describe_set_provider_error(name),
+            None => "No se pudo hablar con el asistente para guardar el proveedor.".into(),
+        }),
+    }
+}
+
+/// El proveedor guardado, tal cual está en `provider.json` (cadenas vacías si
+/// faltan). `None` si el servicio instalado todavía no tiene `GetProvider`.
+#[tauri::command]
+pub async fn get_assistant_provider() -> Result<Option<AssistantProvider>, String> {
+    match assistant_call::<_, (String, String, String, bool)>("GetProvider", None, &()).await? {
+        Ok((backend, url, model, allow_remote)) => Ok(Some(AssistantProvider {
+            backend,
+            url,
+            model,
+            allow_remote,
+        })),
+        Err(e) if is_unknown_method(&e) => Ok(None),
+        Err(e) => Err(describe(&e)),
     }
 }
 

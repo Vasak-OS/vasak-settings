@@ -295,6 +295,8 @@ pub fn run() {
             commands::assistant::assistant_models,
             commands::assistant::assistant_has_provider_key,
             commands::assistant::set_assistant_provider_key,
+            commands::assistant::set_assistant_provider,
+            commands::assistant::get_assistant_provider,
             commands::assistant::assistant_memory_status,
             commands::assistant::set_assistant_memory_enabled,
             commands::assistant::clear_assistant_memory,

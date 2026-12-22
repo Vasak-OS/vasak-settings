@@ -10,11 +10,12 @@
 
 import { open } from '@tauri-apps/plugin-dialog';
 import { readConfig, type VSKConfig, writeConfig } from '@vasakgroup/plugin-config-manager';
-import { type Ref, ref } from 'vue';
+import { computed, type Ref, ref } from 'vue';
 import {
 	ASSISTANT_BINARY,
 	type AssistantCapability,
 	type AssistantMemoryStatus,
+	type AssistantProvider,
 	type AssistantStatus,
 	type AssistantUnitState,
 	assistantCapabilities,
@@ -24,15 +25,19 @@ import {
 	assistantStatus,
 	assistantUnitState,
 	clearAssistantMemory,
+	getAssistantProvider,
 	restartAssistantService,
 	setAssistantMemoryEnabled,
+	setAssistantProvider,
 	setAssistantProviderKey,
 	setAssistantServiceEnabled,
 } from '@/services/assistant.service';
 import { type Decision, listPermissions, setPermission } from '@/services/permissions.service';
 import {
-	type AssistantBackend,
 	type AssistantConfig,
+	DEFAULT_URLS,
+	isBackend,
+	isLoopbackHost,
 	canSaveKey as keyAllowed,
 	type ModelDraft,
 	normalizeAssistantName,
@@ -41,6 +46,7 @@ import {
 	validateModelDraft,
 	writeAssistantConfig,
 } from '@/utils/assistant-config';
+import { type AssistantPreset, presetToDraft } from '@/utils/assistant-presets';
 import { CONSENT_RESOURCE } from '@/utils/assistant-state';
 
 export interface AssistantDeps {
@@ -54,6 +60,10 @@ export interface AssistantDeps {
 	models: () => Promise<string[]>;
 	hasKey: (url: string) => Promise<boolean | null>;
 	setKey: (url: string, key: string) => Promise<void>;
+	/** Guarda el proveedor en `provider.json` por D-Bus; el demonio valida y puede rechazar. */
+	setProvider: (backend: string, url: string, model: string, allowRemote: boolean) => Promise<void>;
+	/** El proveedor guardado; `null` si el demonio es viejo y no tiene `GetProvider`. */
+	getProvider: () => Promise<AssistantProvider | null>;
 	memoryStatus: () => Promise<AssistantMemoryStatus | null>;
 	setMemoryEnabled: (enabled: boolean) => Promise<void>;
 	clearMemory: () => Promise<void>;
@@ -82,6 +92,8 @@ const defaultDeps: AssistantDeps = {
 	models: assistantModels,
 	hasKey: assistantHasProviderKey,
 	setKey: setAssistantProviderKey,
+	setProvider: setAssistantProvider,
+	getProvider: getAssistantProvider,
 	memoryStatus: assistantMemoryStatus,
 	setMemoryEnabled: setAssistantMemoryEnabled,
 	clearMemory: clearAssistantMemory,
@@ -144,6 +156,26 @@ export interface AssistantSettings {
 	toggleConsent: (domain: string, allowed: boolean) => Promise<void>;
 	saveName: () => Promise<void>;
 	saveModel: () => Promise<void>;
+	/** El proveedor guardado en el demonio; `null` si es viejo, `undefined` si no se leyó. */
+	provider: Ref<AssistantProvider | null | undefined>;
+	/** Claves i18n de lo que está mal en el proveedor guardado (config rechazada); vacío si está bien. */
+	providerErrors: Ref<string[]>;
+	/** El modelo que se eligió de la lista viva, todavía sin guardar. */
+	modelChoice: Ref<string>;
+	/** Hay que elegir un modelo de la lista real antes de dar por bueno el proveedor de nube. */
+	modelPending: Ref<boolean>;
+	/** Se guardó un proveedor y el servicio sigue con el anterior hasta reiniciarlo. */
+	restartPending: Ref<boolean>;
+	/** El diálogo de confirmación del reinicio está abierto. */
+	confirmingRestart: Ref<boolean>;
+	/** Aplica un preset: clave (si pide), proveedor, y después pide confirmar el reinicio. */
+	selectPreset: (preset: AssistantPreset, key?: string) => Promise<void>;
+	/** Guarda el modelo elegido de la lista viva del proveedor guardado. */
+	selectModel: () => Promise<void>;
+	askRestart: () => void;
+	cancelRestart: () => void;
+	/** Reinicia el servicio, tras la confirmación. */
+	confirmRestart: () => Promise<void>;
 	saveKey: () => Promise<void>;
 	/** Abre el selector y agrega la carpeta al alcance de Lince (si no estaba). */
 	addFilesRoot: () => Promise<void>;
@@ -162,6 +194,8 @@ export interface AssistantSettings {
 }
 
 const SAVED_MS = 3000;
+
+const isCloud = (draft: ModelDraft): boolean => draft.remote && !isLoopbackHost(draft.url);
 
 const draftOf = (config: AssistantConfig): ModelDraft => ({
 	backend: config.backend,
@@ -186,6 +220,16 @@ export function useAssistantSettings(
 	const consentError = ref('');
 	const models = ref<string[] | null>(null);
 	const hasKey = ref<boolean | null | undefined>(undefined);
+	const provider = ref<AssistantProvider | null | undefined>(undefined);
+	const providerErrors = ref<string[]>([]);
+	const modelChoice = ref('');
+	// `forced`: se aplicó un preset de nube y todavía no se eligió de la lista;
+	// `derived`: lo guardado es de nube y su modelo falta o no está en la lista viva.
+	const forcedPending = ref(false);
+	const derivedPending = ref(false);
+	const modelPending = computed(() => forcedPending.value || derivedPending.value);
+	const restartPending = ref(false);
+	const confirmingRestart = ref(false);
 	const memoryStatus = ref<AssistantMemoryStatus | null | undefined>(undefined);
 	const memoryError = ref('');
 	const confirmingClear = ref(false);
@@ -216,6 +260,44 @@ export function useAssistantSettings(
 		}
 	};
 
+	// El proveedor vive en `provider.json` del demonio, no en `vasak.conf`: se lee
+	// por D-Bus, tal cual está (incluso rechazado) y pisa lo que `loadConfig` dejó.
+	const loadProvider = async () => {
+		try {
+			provider.value = await Promise.resolve().then(() => deps.getProvider());
+		} catch {
+			provider.value = undefined;
+		}
+		const stored = provider.value;
+		if (!stored) return;
+		const draftFromStore: ModelDraft = {
+			backend: stored.backend,
+			url: stored.url,
+			model: stored.model,
+			remote: stored.allowRemote,
+		};
+		providerErrors.value = stored.backend || stored.url ? validateModelDraft(draftFromStore) : [];
+		const backend = isBackend(stored.backend) ? stored.backend : 'ollama';
+		config.value = {
+			...config.value,
+			backend,
+			url: stored.url.trim() || DEFAULT_URLS[backend],
+			model: stored.model.trim(),
+			allowRemote: stored.allowRemote,
+		};
+		draft.value = { ...draftFromStore, backend: stored.backend || backend, url: config.value.url };
+		modelChoice.value = config.value.model;
+	};
+
+	const updateModelPending = () => {
+		// Con un cambio sin aplicar la lista viva es la del proveedor anterior.
+		if (restartPending.value) return;
+		const stored = draftOf(config.value);
+		derivedPending.value =
+			isCloud(stored) &&
+			(!stored.model || (models.value !== null && !models.value.includes(stored.model)));
+	};
+
 	const loadDaemon = async () => {
 		status.value = null;
 		capabilities.value = null;
@@ -223,7 +305,11 @@ export function useAssistantSettings(
 		hasKey.value = undefined;
 		memoryStatus.value = undefined;
 		memoryError.value = '';
+		provider.value = undefined;
+		providerErrors.value = [];
+		derivedPending.value = false;
 		if (!unit.value?.active) return;
+		await loadProvider();
 		const url = config.value.url;
 		const [st, caps, list, key, mem] = await Promise.allSettled([
 			deps.status(),
@@ -235,6 +321,7 @@ export function useAssistantSettings(
 		if (st.status === 'fulfilled') status.value = st.value;
 		if (caps.status === 'fulfilled') capabilities.value = caps.value;
 		if (list.status === 'fulfilled') models.value = list.value;
+		updateModelPending();
 		if (key.status === 'fulfilled') hasKey.value = key.value;
 		// `null` es un demonio viejo; un rechazo es otra cosa y no se disfraza de eso.
 		if (mem.status === 'fulfilled') memoryStatus.value = mem.value;
@@ -331,21 +418,77 @@ export function useAssistantSettings(
 		});
 	};
 
+	// El demonio lee `provider.json` al arrancar: cambiar de proveedor cierra las
+	// conversaciones abiertas, así que el reinicio lo confirma la persona.
+	const askRestart = () => {
+		if (unit.value?.active) confirmingRestart.value = true;
+	};
+	const cancelRestart = () => {
+		confirmingRestart.value = false;
+	};
+	const confirmRestart = async () => {
+		if (busy.value || !confirmingRestart.value) return;
+		confirmingRestart.value = false;
+		await run(messages.errorSaving, async () => {
+			if (unit.value?.active) await deps.restart();
+			restartPending.value = false;
+			await refresh();
+			succeed();
+		});
+	};
+
+	/** Guarda el borrador por D-Bus y, si el servicio corre, pide confirmar el reinicio. */
+	const applyProvider = async (target: ModelDraft) => {
+		await deps.setProvider(target.backend, target.url.trim(), target.model.trim(), target.remote);
+		if (unit.value?.active) restartPending.value = true;
+		await refresh();
+		askRestart();
+	};
+
 	const saveModel = async () => {
 		modelErrors.value = validateModelDraft(draft.value);
 		if (modelErrors.value.length) return;
-		const { backend, url, model, remote } = draft.value;
 		await run(messages.errorSaving, async () => {
-			await persist({
-				backend: backend as AssistantBackend,
-				url,
-				model,
-				allowRemote: remote,
-			});
-			// El demonio lee la config al arrancar; sólo se reinicia si corre.
-			if (unit.value?.active) await deps.restart();
-			await refresh();
-			succeed();
+			await applyProvider(draft.value);
+			forcedPending.value = isCloud(draft.value);
+		});
+	};
+
+	const selectPreset = async (preset: AssistantPreset, key = '') => {
+		if (!preset.enabled || !unit.value?.active) return;
+		const clean = key.trim();
+		const target = presetToDraft(preset);
+		await run(messages.errorSaving, async () => {
+			if (preset.auth === 'key') {
+				// Sin clave nueva vale la ya guardada para esa dirección.
+				const stored = clean ? true : await deps.hasKey(preset.url).catch(() => null);
+				if (!stored) {
+					error.value = messages.emptyKey();
+					return;
+				}
+			}
+			if (clean) {
+				try {
+					await deps.setKey(preset.url, clean);
+				} finally {
+					keyDraft.value = '';
+				}
+			}
+			await applyProvider(target);
+			// La sugerencia del catálogo no basta en la nube: falta elegir de la lista viva.
+			forcedPending.value = isCloud(target);
+		});
+	};
+
+	const selectModel = async () => {
+		const model = modelChoice.value.trim();
+		const stored = draftOf(config.value);
+		if (!model || !isCloud(stored)) return;
+		// Sólo vale lo que el proveedor ofrece; sin lista (no se pudo pedir) se acepta el texto.
+		if (models.value && !models.value.includes(model)) return;
+		await run(messages.errorSaving, async () => {
+			await applyProvider({ ...stored, model });
+			forcedPending.value = false;
 		});
 	};
 
@@ -473,6 +616,17 @@ export function useAssistantSettings(
 		consentError,
 		models,
 		hasKey,
+		provider,
+		providerErrors,
+		modelChoice,
+		modelPending,
+		restartPending,
+		confirmingRestart,
+		selectPreset,
+		selectModel,
+		askRestart,
+		cancelRestart,
+		confirmRestart,
 		memoryStatus,
 		memoryError,
 		confirmingClear,
