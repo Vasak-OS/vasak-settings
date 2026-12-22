@@ -116,6 +116,63 @@ describe('el campo de un prefijo del lanzador', () => {
 	});
 });
 
+describe('el campo de un prefijo con el modelo enlazado: lo que muestra es lo que se guarda', () => {
+	/** Monta con un v-model real: lo emitido vuelve como prop, como en la pantalla. */
+	const bound = () => {
+		const wrapper: VueWrapper = mount(LauncherPrefixes, {
+			props: {
+				modelValue: { ...DEFAULT_LAUNCHER_PREFIXES },
+				'onUpdate:modelValue': (value: Model) => wrapper.setProps({ modelValue: value }),
+			},
+		});
+		return wrapper;
+	};
+	const field = (wrapper: VueWrapper) => wrapper.get('#launcher-shell').element as HTMLInputElement;
+	const type = async (wrapper: VueWrapper, text: string) => {
+		field(wrapper).value = text;
+		await wrapper.get('#launcher-shell').trigger('input');
+		await flushPromises();
+	};
+	const saved = (wrapper: VueWrapper) => (wrapper.props('modelValue') as Model).shell;
+
+	test('con el cursor al principio (`$>` sobre `>`) se guarda `>` y el campo muestra `>`', async () => {
+		const wrapper = bound();
+		expect(field(wrapper).value).toBe('>');
+
+		await type(wrapper, '$>');
+
+		expect(saved(wrapper)).toBe('>');
+		expect(field(wrapper).value).toBe('>');
+	});
+
+	test('con el carácter repetido (`>>` sobre `>`) se guarda `>` y el campo muestra `>`', async () => {
+		const wrapper = bound();
+
+		await type(wrapper, '>>');
+
+		expect(saved(wrapper)).toBe('>');
+		expect(field(wrapper).value).toBe('>');
+	});
+
+	test('un carácter nuevo después del anterior (`>$`) se guarda y se muestra `$`', async () => {
+		const wrapper = bound();
+
+		await type(wrapper, '>$');
+
+		expect(saved(wrapper)).toBe('$');
+		expect(field(wrapper).value).toBe('$');
+	});
+
+	test('borrar deja el campo vacío y lo guardado vacío', async () => {
+		const wrapper = bound();
+
+		await type(wrapper, '');
+
+		expect(saved(wrapper)).toBe('');
+		expect(field(wrapper).value).toBe('');
+	});
+});
+
 describe('la pantalla del lanzador: la carga y el guardado', () => {
 	test('si la carga falla no hay editor y Aplicar no se puede tocar, para no pisar los prefijos reales', async () => {
 		backend.handlers[READ_CONFIG] = () => {

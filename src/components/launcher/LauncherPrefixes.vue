@@ -18,6 +18,7 @@
 
 import { useI18n } from '@vasakgroup/tauri-plugin-i18n';
 import { ConfigSection, SettingRow, TextInput } from '@vasakgroup/vue-libvasak';
+import { reactive } from 'vue';
 import type { LauncherPrefixes, LauncherPrefixKey } from '@/utils/config-values';
 
 const props = defineProps<{ modelValue: LauncherPrefixes }>();
@@ -31,6 +32,18 @@ const DE_CONSULTA: LauncherPrefixKey[] = ['shell', 'web', 'emoji'];
 const ACOTAN: LauncherPrefixKey[] = ['apps', 'files', 'windows'];
 
 /**
+ * Fuerza a un campo a re-pintarse cuando el valor normalizado no cambia.
+ *
+ * Si lo tecleado se normaliza al mismo carácter ya guardado —con el cursor al
+ * principio queda `$>`, o se repite el mismo (`>>`)— el modelo no cambia y el
+ * `TextInput` no se vuelve a pintar solo: seguiría mostrando lo de más. Al
+ * subir el contador del campo cambia su `key`, el `TextInput` se remonta,
+ * relee el valor guardado y el campo colapsa a un carácter, igual a lo que se
+ * guarda.
+ */
+const resync = reactive<Record<string, number>>({});
+
+/**
  * Deja la clave con el último carácter de lo escrito, o vacío.
  *
  * El prefijo es de un carácter: al teclear uno nuevo sobre el anterior se queda
@@ -42,6 +55,10 @@ const ACOTAN: LauncherPrefixKey[] = ['apps', 'files', 'windows'];
 function setPrefix(key: LauncherPrefixKey, value: string) {
 	const last = [...value].at(-1) ?? '';
 	emit('update:modelValue', { ...props.modelValue, [key]: last });
+	// El modelo no cambió pero el campo pudo quedar con sobras: que se remonte.
+	if (last === props.modelValue[key]) {
+		resync[key] = (resync[key] ?? 0) + 1;
+	}
 }
 </script>
 
@@ -61,6 +78,7 @@ function setPrefix(key: LauncherPrefixKey, value: string) {
 				>
 					<TextInput
 						:id="`launcher-${key}`"
+						:key="`${key}-${resync[key] ?? 0}`"
 						class="w-16"
 						:model-value="modelValue[key]"
 						:aria-label="t(`views.launcher.prefixes.${key}`)"
@@ -86,6 +104,7 @@ function setPrefix(key: LauncherPrefixKey, value: string) {
 				>
 					<TextInput
 						:id="`launcher-${key}`"
+						:key="`${key}-${resync[key] ?? 0}`"
 						class="w-16"
 						:model-value="modelValue[key]"
 						:aria-label="t(`views.launcher.prefixes.${key}`)"
