@@ -31,14 +31,17 @@ const DE_CONSULTA: LauncherPrefixKey[] = ['shell', 'web', 'emoji'];
 const ACOTAN: LauncherPrefixKey[] = ['apps', 'files', 'windows'];
 
 /**
- * Deja la clave con el primer carácter de lo escrito, o vacío.
+ * Deja la clave con el último carácter de lo escrito, o vacío.
  *
- * Vacío se permite mientras se escribe —borrar antes de teclear el nuevo—; el
- * lanzador, ante un prefijo vacío, cae a los de fábrica, así que no rompe nada.
+ * El prefijo es de un carácter: al teclear uno nuevo sobre el anterior se queda
+ * el último, que es lo que el campo muestra, así lo guardado y lo visible no se
+ * separan. Vacío se permite mientras se escribe —borrar antes de teclear el
+ * nuevo—; el lanzador, ante un prefijo vacío, cae a los de fábrica, así que no
+ * rompe nada.
  */
 function setPrefix(key: LauncherPrefixKey, value: string) {
-	const first = [...value][0] ?? '';
-	emit('update:modelValue', { ...props.modelValue, [key]: first });
+	const last = [...value].at(-1) ?? '';
+	emit('update:modelValue', { ...props.modelValue, [key]: last });
 }
 </script>
 
