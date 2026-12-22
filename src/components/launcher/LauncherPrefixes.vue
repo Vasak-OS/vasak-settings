@@ -18,7 +18,7 @@
 
 import { useI18n } from '@vasakgroup/tauri-plugin-i18n';
 import { ConfigSection, SettingRow, TextInput } from '@vasakgroup/vue-libvasak';
-import { reactive } from 'vue';
+import { nextTick, reactive } from 'vue';
 import type { LauncherPrefixes, LauncherPrefixKey } from '@/utils/config-values';
 
 const props = defineProps<{ modelValue: LauncherPrefixes }>();
@@ -32,32 +32,39 @@ const DE_CONSULTA: LauncherPrefixKey[] = ['shell', 'web', 'emoji'];
 const ACOTAN: LauncherPrefixKey[] = ['apps', 'files', 'windows'];
 
 /**
- * Fuerza a un campo a re-pintarse cuando el valor normalizado no cambia.
+ * Un contador por clave para remontar su campo, y el campo mismo para reenfocar.
  *
- * Si lo tecleado se normaliza al mismo carácter ya guardado —con el cursor al
- * principio queda `$>`, o se repite el mismo (`>>`)— el modelo no cambia y el
- * `TextInput` no se vuelve a pintar solo: seguiría mostrando lo de más. Al
- * subir el contador del campo cambia su `key`, el `TextInput` se remonta,
- * relee el valor guardado y el campo colapsa a un carácter, igual a lo que se
- * guarda.
+ * Si lo tecleado se normaliza al carácter ya guardado —con el cursor al
+ * principio queda `$>`, o se repite (`>>`)— el modelo no cambia y el `TextInput`
+ * controlado no repinta solo: el campo quedaría con la sobra. Subir el contador
+ * cambia su `key`, el `TextInput` se remonta y relee el valor guardado, y le
+ * devolvemos el foco para no cortar la edición. `TextInput` sólo expone
+ * `focus()`, no el input nativo, así que reescribirlo en el lugar no es opción.
  */
 const resync = reactive<Record<string, number>>({});
+const fields: Record<string, { focus: () => boolean } | null> = {};
+
+function setFieldRef(key: LauncherPrefixKey, el: unknown) {
+	fields[key] = el as { focus: () => boolean } | null;
+}
 
 /**
  * Deja la clave con el último carácter de lo escrito, o vacío.
  *
  * El prefijo es de un carácter: al teclear uno nuevo sobre el anterior se queda
- * el último, que es lo que el campo muestra, así lo guardado y lo visible no se
- * separan. Vacío se permite mientras se escribe —borrar antes de teclear el
+ * el último. Vacío se permite mientras se escribe —borrar antes de teclear el
  * nuevo—; el lanzador, ante un prefijo vacío, cae a los de fábrica, así que no
  * rompe nada.
  */
-function setPrefix(key: LauncherPrefixKey, value: string) {
+async function setPrefix(key: LauncherPrefixKey, value: string) {
 	const last = [...value].at(-1) ?? '';
 	emit('update:modelValue', { ...props.modelValue, [key]: last });
-	// El modelo no cambió pero el campo pudo quedar con sobras: que se remonte.
 	if (last === props.modelValue[key]) {
+		// El modelo no cambió: remontamos el campo para que suelte la sobra y le
+		// devolvemos el foco para seguir editando.
 		resync[key] = (resync[key] ?? 0) + 1;
+		await nextTick();
+		fields[key]?.focus();
 	}
 }
 </script>
@@ -79,6 +86,7 @@ function setPrefix(key: LauncherPrefixKey, value: string) {
 					<TextInput
 						:id="`launcher-${key}`"
 						:key="`${key}-${resync[key] ?? 0}`"
+						:ref="(el) => setFieldRef(key, el)"
 						class="w-16"
 						:model-value="modelValue[key]"
 						:aria-label="t(`views.launcher.prefixes.${key}`)"
@@ -105,6 +113,7 @@ function setPrefix(key: LauncherPrefixKey, value: string) {
 					<TextInput
 						:id="`launcher-${key}`"
 						:key="`${key}-${resync[key] ?? 0}`"
+						:ref="(el) => setFieldRef(key, el)"
 						class="w-16"
 						:model-value="modelValue[key]"
 						:aria-label="t(`views.launcher.prefixes.${key}`)"

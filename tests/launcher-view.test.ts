@@ -16,6 +16,7 @@
 import { afterEach, beforeEach, describe, expect, jest, type Mock, spyOn, test } from 'bun:test';
 import * as plugin from '@vasakgroup/plugin-config-manager';
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils';
+import { nextTick } from 'vue';
 import LauncherPrefixes from '../src/components/launcher/LauncherPrefixes.vue';
 import {
 	DEFAULT_LAUNCHER_PREFIXES,
@@ -161,6 +162,32 @@ describe('el campo de un prefijo con el modelo enlazado: lo que muestra es lo qu
 
 		expect(saved(wrapper)).toBe('$');
 		expect(field(wrapper).value).toBe('$');
+	});
+
+	test('al teclear `>>` o `$>` el campo que se ve sigue con el foco y muestra lo guardado', async () => {
+		const wrapper = mount(LauncherPrefixes, {
+			attachTo: document.body,
+			props: {
+				modelValue: { ...DEFAULT_LAUNCHER_PREFIXES },
+				'onUpdate:modelValue': (value: Model) => wrapper.setProps({ modelValue: value }),
+			},
+		});
+		try {
+			field(wrapper).focus();
+			expect(document.activeElement).toBe(field(wrapper));
+
+			for (const typed of ['>>', '$>']) {
+				await type(wrapper, typed);
+				await nextTick();
+				await flushPromises();
+
+				// Se vuelve a buscar el campo: puede ser un nodo nuevo, pero tiene el foco.
+				expect(document.activeElement).toBe(field(wrapper));
+				expect(field(wrapper).value).toBe('>');
+			}
+		} finally {
+			wrapper.unmount();
+		}
 	});
 
 	test('borrar deja el campo vacío y lo guardado vacío', async () => {
