@@ -47,6 +47,14 @@
 		}
 	},
 	{
+		"id": "launcher",
+		"icono": "system-search",
+		"nombres": {
+			"es": "Lanzador",
+			"en": "Launcher"
+		}
+	},
+	{
 		"id": "appearance-theme",
 		"icono": "preferences-theme",
 		"nombres": {

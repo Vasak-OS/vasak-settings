@@ -34,6 +34,11 @@ export function categoriasDelMenu(t: Traductor): SidebarCategory[] {
 					label: t('sidebar.items.defaultApps'),
 					icon: 'preferences-desktop-default-applications',
 				},
+				{
+					id: 'launcher',
+					label: t('sidebar.items.launcher'),
+					icon: 'system-search',
+				},
 			],
 		},
 		{
