@@ -1081,7 +1081,7 @@ views:
     loading: Loading configuration...
     errorLoading: 'Error loading the launcher configuration: {0}'
     errorSaving: 'Error saving the launcher configuration: {0}'
-    saved: Launcher prefixes saved
+    saved: Launcher configuration saved
     collisionHint: >-
       Each prefix must be different. If two match, the launcher falls back to the
       defaults. The change takes effect next time you open the launcher.
@@ -1107,6 +1107,21 @@ views:
       apps: Narrows to applications.
       files: Narrows to files.
       windows: Narrows to open windows.
+    snippets:
+      title: Text snippets
+      description: >-
+        A trigger and the text it expands to. Type «;» and the trigger and the
+        launcher copies the expanded text.
+      placeholdersHint: >-
+        In the text you can use {fecha} for today's date, {hora} for the time,
+        {fechahora} for both and {portapapeles} for whatever you have copied.
+      triggerLabel: Trigger
+      triggerPlaceholder: 'trigger, e.g. dir'
+      expansionLabel: Text
+      expansionPlaceholder: The text it expands to
+      add: Add snippet
+      remove: Remove
+      empty: No snippets yet. Add one to get started.
   startMenu:
     title: Start menu
     description: What shape the desktop menu has and what it shows.
