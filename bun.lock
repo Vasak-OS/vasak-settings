@@ -12,7 +12,7 @@
         "@vasakgroup/plugin-bluetooth-manager": "^2.3.3",
         "@vasakgroup/plugin-config-manager": "^2.13.1",
         "@vasakgroup/plugin-display-manager": "^2.0.1",
-        "@vasakgroup/plugin-network-manager": "^2.3.1",
+        "@vasakgroup/plugin-network-manager": "^2.4.0",
         "@vasakgroup/plugin-power-profiles": "^2.0.1",
         "@vasakgroup/plugin-vicons": "^2.2.3",
         "@vasakgroup/plugin-vsk-contextual-menu": "^2.0.4",
@@ -271,7 +271,7 @@
 
     "@vasakgroup/plugin-display-manager": ["@vasakgroup/plugin-display-manager@2.0.1", "", { "dependencies": { "@tauri-apps/api": "^2.13.0" } }, "sha512-3JGdxUQRjphg4MGoZ84DcfL7zCh5XsZ7POUclsI5a+bRoeuP3d/8BpGM4rVCczf61HI3elGo9RGJdmGpLOV1wA=="],
 
-    "@vasakgroup/plugin-network-manager": ["@vasakgroup/plugin-network-manager@2.3.1", "", { "dependencies": { "@tauri-apps/api": "^2.13.0" } }, "sha512-J0lyy1onIxpPOlX7xH9ref8sEZMYuMP0kpQg0jk2sHAHT8SY4gyct7koak5lnsOPEFIIzlLUIC7cS5kMsV0TfQ=="],
+    "@vasakgroup/plugin-network-manager": ["@vasakgroup/plugin-network-manager@2.4.0", "", { "dependencies": { "@tauri-apps/api": "^2.13.0" } }, "sha512-MksJ+6CiX86WwJsN45qEhKw3jxVRQFrreNyN3GL4ygfC7o9jUQ8hKRqcSFDtID1XItpmA2F9+YVrMfM53ZcxvA=="],
 
     "@vasakgroup/plugin-power-profiles": ["@vasakgroup/plugin-power-profiles@2.0.1", "", { "dependencies": { "@tauri-apps/api": "^2.13.0" } }, "sha512-UKaZ64nALEP1EQSLNSuFj6eDD3DUy3YDb4HU+LcSNmN8yh/+8SKSMquNbWDE49EZaWZLeVzCVCtidZbHDmBNqQ=="],
 
