@@ -1106,8 +1106,8 @@ views:
         Un disparador y el texto al que expande. Con «;» y el disparador, el
         lanzador copia el texto ya expandido.
       placeholdersHint: >-
-        En el texto podés usar {date} por la fecha de hoy, {time} por la hora y
-        {datetime} por las dos.
+        En el texto podés usar {fecha} por la fecha de hoy, {hora} por la hora,
+        {fechahora} por las dos y {portapapeles} por lo que tengas copiado.
       triggerLabel: Disparador
       triggerPlaceholder: 'disparador, p. ej. dir'
       expansionLabel: Texto

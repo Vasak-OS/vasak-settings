@@ -1103,8 +1103,8 @@ views:
         A trigger and the text it expands to. Type «;» and the trigger and the
         launcher copies the expanded text.
       placeholdersHint: >-
-        In the text you can use {date} for today's date, {time} for the time and
-        {datetime} for both.
+        In the text you can use {fecha} for today's date, {hora} for the time,
+        {fechahora} for both and {portapapeles} for whatever you have copied.
       triggerLabel: Trigger
       triggerPlaceholder: 'trigger, e.g. dir'
       expansionLabel: Text
