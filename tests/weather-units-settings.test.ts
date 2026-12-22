@@ -79,4 +79,38 @@ describe('useWeatherUnitsSettings', () => {
 		expect(s.units.value.wind_speed).toBe('kmh');
 		expect(s.error.value).not.toBe('');
 	});
+
+	test('cambiar una unidad no pisa la otra si otra ventana la cambió en disco', async () => {
+		// La carga ve km/h; antes de guardar, otra ventana deja mph en el archivo.
+		const lecturas = [
+			config({ weather: { temperature: 'celsius', wind_speed: 'kmh' } }),
+			config({ weather: { temperature: 'celsius', wind_speed: 'mph' } }),
+		];
+		const read = mock(async () => lecturas.shift() as VSKConfig);
+		const write = mock(async (_c: VSKConfig) => {});
+		const s = useWeatherUnitsSettings({ read, write });
+		await s.load();
+		await s.setTemperature('fahrenheit');
+		const written = write.mock.calls[0][0] as unknown as Record<string, unknown>;
+		expect(written.weather).toEqual({ temperature: 'fahrenheit', wind_speed: 'mph' });
+		expect(s.units.value).toEqual({ temperature: 'fahrenheit', wind_speed: 'mph' });
+	});
+
+	test('tras una lectura inicial fallida no reescribe el valor de fábrica de la otra unidad', async () => {
+		const lecturas: Array<() => Promise<VSKConfig>> = [
+			async () => {
+				throw new Error('sin permiso');
+			},
+			async () => config({ weather: { temperature: 'celsius', wind_speed: 'mph' } }),
+		];
+		const write = mock(async (_c: VSKConfig) => {});
+		const s = useWeatherUnitsSettings({
+			read: () => (lecturas.shift() as () => Promise<VSKConfig>)(),
+			write,
+		});
+		await s.load();
+		await s.setTemperature('fahrenheit');
+		const written = write.mock.calls[0][0] as unknown as Record<string, unknown>;
+		expect(written.weather).toEqual({ temperature: 'fahrenheit', wind_speed: 'mph' });
+	});
 });
