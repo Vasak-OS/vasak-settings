@@ -1397,6 +1397,70 @@ mod tests {
             .starts_with("No se pudo hablar con el asistente"));
     }
 
+    // ── Errores de SetProvider ────────────────────────────────────────────────
+
+    #[test]
+    fn el_error_de_guardar_el_proveedor_es_una_frase_fija_por_nombre() {
+        let nombre = |kind: &str| format!("{ERROR_PREFIX}{kind}");
+        assert!(
+            describe_set_provider_error(&nombre("InvalidArgs")).contains("rechazó el proveedor")
+        );
+        assert_eq!(
+            describe_set_provider_error(&nombre("Unavailable")),
+            "El asistente no puede guardar el proveedor ahora."
+        );
+        assert_eq!(
+            describe_set_provider_error(&nombre(ASSISTANT_ACCESS_DENIED)),
+            "El asistente no le permite esta operación a esta aplicación."
+        );
+        assert_eq!(
+            describe_set_provider_error(&nombre("Otro")),
+            "El asistente no pudo guardar el proveedor."
+        );
+        // Fuera del espacio de nombres del asistente cae al mensaje general.
+        assert_eq!(
+            describe_set_provider_error("org.freedesktop.DBus.Error.NameHasNoOwner"),
+            "El asistente no está en ejecución."
+        );
+    }
+
+    #[test]
+    fn el_metodo_desconocido_se_reconoce_para_caer_en_el_aviso_de_actualizar() {
+        let mensaje = zbus5::message::Message::method_call("/", "SetProvider")
+            .unwrap()
+            .build(&())
+            .unwrap();
+        let desconocido = zbus5::Error::MethodError(
+            UNKNOWN_METHOD.try_into().unwrap(),
+            Some("no existe".into()),
+            mensaje.clone(),
+        );
+        assert!(is_unknown_method(&desconocido));
+        let otro = zbus5::Error::MethodError(
+            format!("{ERROR_PREFIX}InvalidArgs").try_into().unwrap(),
+            None,
+            mensaje,
+        );
+        assert!(!is_unknown_method(&otro));
+        assert!(PROVIDER_UNSUPPORTED.contains("actualizá vasak-assistant"));
+    }
+
+    #[test]
+    fn una_direccion_que_no_es_http_se_descarta_antes_de_hablar_con_el_servicio() {
+        // Falla en la validación local: no hace falta bus ni servicio.
+        let err = tauri::async_runtime::block_on(set_assistant_provider(
+            "openai".into(),
+            "ftp://api.ejemplo.com".into(),
+            "gpt-x".into(),
+            true,
+        ))
+        .unwrap_err();
+        assert_eq!(
+            err,
+            validate_provider_url("ftp://api.ejemplo.com").unwrap_err()
+        );
+    }
+
     // ── Memoria ───────────────────────────────────────────────────────────────
 
     fn memoria() -> AssistantMemoryStatus {
@@ -1840,8 +1904,15 @@ mod tests {
             assert!(rechazado(&clave), "{clave}");
             assert!(!clave.contains("SECRETISIMA"));
             assert!(rechazado(
-                &assistant_has_provider_key(url).await.unwrap_err()
+                &assistant_has_provider_key(url.clone()).await.unwrap_err()
             ));
+            // El proveedor se guarda y se lee por el mismo canal verificado.
+            assert!(rechazado(
+                &set_assistant_provider("openai".into(), url, "gpt-x".into(), true)
+                    .await
+                    .unwrap_err()
+            ));
+            assert!(rechazado(&get_assistant_provider().await.unwrap_err()));
             assert!(rechazado(&assistant_models().await.unwrap_err()));
             assert!(rechazado(&assistant_capabilities().await.unwrap_err()));
             assert!(rechazado(&assistant_status().await.unwrap_err()));

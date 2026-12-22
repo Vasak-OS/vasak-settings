@@ -14,9 +14,11 @@ import {
 } from '../src/composables/useAssistantSettings';
 import type {
 	AssistantMemoryStatus,
+	AssistantProvider,
 	AssistantStatus,
 	AssistantUnitState,
 } from '../src/services/assistant.service';
+import { ASSISTANT_PRESETS } from '../src/utils/assistant-presets';
 
 const MESSAGES: AssistantMessages = {
 	saved: () => 'guardado',
@@ -95,6 +97,14 @@ function fake(
 		},
 		setKey: async (url) => {
 			log.push(`setKey:${url}`);
+		},
+		setProvider: async (backend, url, model, allowRemote) => {
+			log.push(`setProvider:${backend}|${url}|${model}|${allowRemote}`);
+		},
+		// Por omisión es un demonio viejo, sin `GetProvider`.
+		getProvider: async () => {
+			log.push('getProvider');
+			return null;
 		},
 		memoryStatus: async () => {
 			log.push('memoryStatus');
@@ -297,8 +307,9 @@ describe('useAssistantSettings: saveModel', () => {
 		expect(f.log).toEqual([]);
 	});
 
-	test('escribe el modelo, conserva las claves ajenas y reinicia si el servicio corre', async () => {
-		const f = fake({ style: { radius: 8 }, assistant: { name: 'Ada', futura: true } }, ACTIVE);
+	test('guarda el modelo por setProvider, no toca vasak.conf y espera la confirmación para reiniciar', async () => {
+		const initial = { style: { radius: 8 }, assistant: { name: 'Ada', futura: true } };
+		const f = fake(structuredClone(initial), ACTIVE);
 		const s = useAssistantSettings(MESSAGES, f.deps);
 		await s.refresh();
 		f.log.length = 0;
@@ -309,35 +320,37 @@ describe('useAssistantSettings: saveModel', () => {
 			remote: true,
 		};
 		await s.saveModel();
-		expect(f.file()).toEqual({
-			style: { radius: 8 },
-			assistant: {
-				name: 'Ada',
-				futura: true,
-				backend: 'openai',
-				url: 'https://api.ejemplo.com/v1',
-				model: 'gpt-x',
-				allow_remote: true,
-			},
-		});
+		expect(f.log).toContain('setProvider:openai|https://api.ejemplo.com/v1|gpt-x|true');
+		// Regresión: el cuarteto backend/url/model/allow_remote ya no se escribe en vasak.conf.
+		expect(f.log).not.toContain('write');
+		expect(f.file()).toEqual(initial);
 		expect(s.modelErrors.value).toEqual([]);
-		expect(f.log.indexOf('write')).toBeLessThan(f.log.indexOf('restart'));
+		expect(f.log).not.toContain('restart');
+		expect(s.restartPending.value).toBe(true);
+		expect(s.confirmingRestart.value).toBe(true);
+		await s.confirmRestart();
 		expect(f.log).toContain('restart');
+		expect(f.log.indexOf('setProvider:openai|https://api.ejemplo.com/v1|gpt-x|true')).toBeLessThan(
+			f.log.indexOf('restart')
+		);
+		expect(s.restartPending.value).toBe(false);
 		expect(s.successMessage.value).toBe('guardado');
 	});
 
-	test('con el servicio apagado escribe pero no reinicia', async () => {
+	test('con el servicio apagado guarda el proveedor pero no pide ni hace reinicio', async () => {
 		const f = fake({}, INACTIVE);
 		const s = useAssistantSettings(MESSAGES, f.deps);
 		await s.refresh();
 		s.draft.value = { ...s.draft.value, model: 'llama3' };
 		await s.saveModel();
-		expect(f.log).toContain('write');
+		expect(f.log).toContain('setProvider:ollama|http://127.0.0.1:11434|llama3|false');
+		expect(f.log).not.toContain('write');
 		expect(f.log).not.toContain('restart');
-		expect(s.config.value.model).toBe('llama3');
+		expect(s.confirmingRestart.value).toBe(false);
+		expect(s.restartPending.value).toBe(false);
 	});
 
-	test('si el reinicio falla, el error es de guardado y no hay aviso de éxito', async () => {
+	test('si el reinicio confirmado falla, el error es de guardado y no hay aviso de éxito', async () => {
 		const f = fake({}, ACTIVE, {
 			restart: async () => {
 				throw new Error('no reinicia');
@@ -346,9 +359,365 @@ describe('useAssistantSettings: saveModel', () => {
 		const s = useAssistantSettings(MESSAGES, f.deps);
 		await s.refresh();
 		await s.saveModel();
+		await s.confirmRestart();
 		expect(s.error.value).toContain('no se guardó');
+		expect(s.error.value).toContain('no reinicia');
 		expect(s.successMessage.value).toBe('');
 		expect(s.busy.value).toBe(false);
+	});
+
+	test('si el demonio rechaza el proveedor, muestra el motivo y no abre la confirmación', async () => {
+		const f = fake({}, ACTIVE, {
+			setProvider: async () => {
+				throw 'El asistente rechazó el proveedor: revisá la dirección';
+			},
+		});
+		const s = useAssistantSettings(MESSAGES, f.deps);
+		await s.refresh();
+		await s.saveModel();
+		expect(s.error.value).toContain('El asistente rechazó el proveedor');
+		expect(s.confirmingRestart.value).toBe(false);
+		expect(s.restartPending.value).toBe(false);
+	});
+});
+
+const UPDATE_MESSAGE =
+	'El servicio instalado no permite elegir el proveedor: actualizá vasak-assistant.';
+const preset = (id: string) => {
+	const found = ASSISTANT_PRESETS.find((candidate) => candidate.id === id);
+	if (!found) throw new Error(`no hay un preset ${id}`);
+	return found;
+};
+const stored = (over: Partial<AssistantProvider> = {}): AssistantProvider => ({
+	backend: 'openai',
+	url: 'https://generativelanguage.googleapis.com/v1beta/openai/',
+	model: 'gemini-2.5-flash',
+	allowRemote: true,
+	...over,
+});
+
+describe('useAssistantSettings: selectPreset', () => {
+	test('guarda la clave antes que el proveedor y abre la confirmación del reinicio', async () => {
+		const gemini = preset('gemini');
+		const f = fake({}, ACTIVE);
+		const s = useAssistantSettings(MESSAGES, f.deps);
+		await s.refresh();
+		f.log.length = 0;
+		await s.selectPreset(gemini, ' AIza-clave ');
+		const setKey = f.log.indexOf(`setKey:${gemini.url}`);
+		const setProvider = f.log.findIndex((c) => c.startsWith('setProvider:'));
+		expect(setKey).toBeGreaterThanOrEqual(0);
+		expect(setKey).toBeLessThan(setProvider);
+		expect(f.log[setProvider]).toBe(`setProvider:openai|${gemini.url}|gemini-2.5-flash|true`);
+		expect(f.log).not.toContain('restart');
+		expect(s.restartPending.value).toBe(true);
+		expect(s.confirmingRestart.value).toBe(true);
+		expect(s.keyDraft.value).toBe('');
+		expect(s.error.value).toBe('');
+	});
+
+	test('no reinicia hasta confirmar, y al confirmar reinicia y refresca', async () => {
+		const f = fake({}, ACTIVE);
+		const s = useAssistantSettings(MESSAGES, f.deps);
+		await s.refresh();
+		await s.selectPreset(preset('groq'), 'gsk-clave');
+		expect(f.log).not.toContain('restart');
+		f.log.length = 0;
+		await s.confirmRestart();
+		expect(f.log[0]).toBe('restart');
+		expect(f.log).toContain('getProvider');
+		expect(s.confirmingRestart.value).toBe(false);
+		expect(s.restartPending.value).toBe(false);
+	});
+
+	test('con la unidad apagada no guarda nada: sin servicio no hay a quién pedírselo', async () => {
+		const f = fake({}, INACTIVE);
+		const s = useAssistantSettings(MESSAGES, f.deps);
+		await s.refresh();
+		f.log.length = 0;
+		await s.selectPreset(preset('groq'), 'gsk-clave');
+		expect(f.log).toEqual([]);
+		expect(s.confirmingRestart.value).toBe(false);
+	});
+
+	test('un preset deshabilitado no hace nada', async () => {
+		const f = fake({}, ACTIVE);
+		const s = useAssistantSettings(MESSAGES, f.deps);
+		await s.refresh();
+		f.log.length = 0;
+		await s.selectPreset(preset('anthropic'), 'clave');
+		expect(f.log).toEqual([]);
+	});
+
+	test('sin clave nueva usa la ya guardada y no vuelve a llamar a setKey', async () => {
+		const nvidia = preset('nvidia');
+		const f = fake({}, ACTIVE, {
+			hasKey: async (url) => {
+				f.log.push(`hasKey:${url}`);
+				return true;
+			},
+		});
+		const s = useAssistantSettings(MESSAGES, f.deps);
+		await s.refresh();
+		f.log.length = 0;
+		await s.selectPreset(nvidia);
+		expect(f.log).toContain(`hasKey:${nvidia.url}`);
+		expect(f.log.some((c) => c.startsWith('setKey:'))).toBe(false);
+		expect(f.log.some((c) => c.startsWith('setProvider:'))).toBe(true);
+		expect(s.confirmingRestart.value).toBe(true);
+	});
+
+	test('sin clave nueva ni guardada pide la clave y no guarda el proveedor', async () => {
+		const f = fake({}, ACTIVE);
+		const s = useAssistantSettings(MESSAGES, f.deps);
+		await s.refresh();
+		f.log.length = 0;
+		await s.selectPreset(preset('nvidia'));
+		expect(s.error.value).toBe('falta la clave');
+		expect(f.log.some((c) => c.startsWith('setKey:') || c.startsWith('setProvider:'))).toBe(false);
+		expect(s.confirmingRestart.value).toBe(false);
+	});
+
+	test('un preset local no pide clave ni la guarda', async () => {
+		const f = fake({}, ACTIVE);
+		const s = useAssistantSettings(MESSAGES, f.deps);
+		await s.refresh();
+		f.log.length = 0;
+		await s.selectPreset(preset('ollama'));
+		// Lo que viene después de guardar es el refresco, que sí consulta la clave.
+		const saved = f.log.indexOf('setProvider:ollama|http://127.0.0.1:11434||false');
+		expect(saved).toBe(0);
+		expect(f.log.some((c) => c.startsWith('setKey:'))).toBe(false);
+		expect(s.error.value).toBe('');
+	});
+
+	test('si setProvider falla no queda la confirmación abierta ni el cambio pendiente', async () => {
+		const f = fake({}, ACTIVE, {
+			setProvider: async () => {
+				throw UPDATE_MESSAGE;
+			},
+		});
+		const s = useAssistantSettings(MESSAGES, f.deps);
+		await s.refresh();
+		await s.selectPreset(preset('groq'), 'gsk-clave');
+		expect(s.confirmingRestart.value).toBe(false);
+		expect(s.restartPending.value).toBe(false);
+		expect(s.busy.value).toBe(false);
+	});
+
+	test('un demonio viejo (UnknownMethod) cae en el aviso de actualizar, no en un error genérico', async () => {
+		const f = fake({}, ACTIVE, {
+			setProvider: async () => {
+				throw UPDATE_MESSAGE;
+			},
+		});
+		const s = useAssistantSettings(MESSAGES, f.deps);
+		await s.refresh();
+		await s.selectPreset(preset('groq'), 'gsk-clave');
+		expect(s.error.value).toContain('actualizá vasak-assistant');
+		expect(s.successMessage.value).toBe('');
+	});
+});
+
+describe('useAssistantSettings: confirmación del reinicio', () => {
+	test('cancelar cierra el diálogo pero deja el cambio guardado y pendiente', async () => {
+		const f = fake({}, ACTIVE);
+		const s = useAssistantSettings(MESSAGES, f.deps);
+		await s.refresh();
+		await s.selectPreset(preset('groq'), 'gsk-clave');
+		f.log.length = 0;
+		s.cancelRestart();
+		expect(s.confirmingRestart.value).toBe(false);
+		expect(s.restartPending.value).toBe(true);
+		expect(f.log).toEqual([]);
+		expect(f.log).not.toContain('restart');
+		// Se puede volver a pedir más tarde.
+		s.askRestart();
+		expect(s.confirmingRestart.value).toBe(true);
+	});
+
+	test('confirmar sin haber abierto el diálogo no reinicia', async () => {
+		const f = fake({}, ACTIVE);
+		const s = useAssistantSettings(MESSAGES, f.deps);
+		await s.refresh();
+		f.log.length = 0;
+		await s.confirmRestart();
+		expect(f.log).toEqual([]);
+	});
+
+	test('con la unidad apagada askRestart no abre el diálogo', async () => {
+		const f = fake({}, INACTIVE);
+		const s = useAssistantSettings(MESSAGES, f.deps);
+		await s.refresh();
+		s.askRestart();
+		expect(s.confirmingRestart.value).toBe(false);
+	});
+});
+
+describe('useAssistantSettings: proveedor guardado en el demonio', () => {
+	test('con un demonio viejo (GetProvider null) lo guardado sale de vasak.conf y no rompe', async () => {
+		const f = fake({ assistant: { backend: 'openai', url: 'https://api.ejemplo.com/v1' } }, ACTIVE);
+		const s = useAssistantSettings(MESSAGES, f.deps);
+		await s.refresh();
+		expect(s.provider.value).toBeNull();
+		expect(s.providerErrors.value).toEqual([]);
+		expect(s.config.value.url).toBe('https://api.ejemplo.com/v1');
+	});
+
+	test('lo guardado en el demonio pisa lo que dice vasak.conf', async () => {
+		const f = fake({ assistant: { backend: 'ollama', url: 'http://127.0.0.1:11434' } }, ACTIVE, {
+			getProvider: async () => stored(),
+			models: async () => ['gemini-2.5-flash'],
+		});
+		const s = useAssistantSettings(MESSAGES, f.deps);
+		await s.refresh();
+		expect(s.provider.value).toEqual(stored());
+		expect(s.config.value.backend).toBe('openai');
+		expect(s.config.value.url).toBe(stored().url);
+		expect(s.config.value.model).toBe('gemini-2.5-flash');
+		expect(s.config.value.allowRemote).toBe(true);
+		expect(s.draft.value).toEqual({
+			backend: 'openai',
+			url: stored().url,
+			model: 'gemini-2.5-flash',
+			remote: true,
+		});
+		expect(s.providerErrors.value).toEqual([]);
+		expect(s.modelPending.value).toBe(false);
+	});
+
+	test('una configuración rechazada se expone como error y no rompe la lectura', async () => {
+		const f = fake({}, ACTIVE, {
+			getProvider: async () =>
+				stored({ url: 'http://api.ejemplo.com/v1', model: '', allowRemote: true }),
+		});
+		const s = useAssistantSettings(MESSAGES, f.deps);
+		await s.refresh();
+		expect(s.providerErrors.value).toEqual([
+			'views.assistant.errors.remoteHttps',
+			'views.assistant.errors.remoteModel',
+		]);
+		expect(s.error.value).toBe('');
+		expect(s.busy.value).toBe(false);
+	});
+
+	test('si GetProvider falla el proveedor queda sin leer y el resto de la pantalla carga', async () => {
+		const f = fake({}, ACTIVE, {
+			getProvider: async () => {
+				throw new Error('bus caído');
+			},
+		});
+		const s = useAssistantSettings(MESSAGES, f.deps);
+		await s.refresh();
+		expect(s.provider.value).toBeUndefined();
+		expect(s.status.value).not.toBeNull();
+	});
+
+	test('con la unidad apagada no se lee el proveedor del demonio', async () => {
+		const f = fake({}, INACTIVE);
+		const s = useAssistantSettings(MESSAGES, f.deps);
+		await s.refresh();
+		expect(f.log).not.toContain('getProvider');
+		expect(s.provider.value).toBeUndefined();
+	});
+});
+
+describe('useAssistantSettings: modelo de la lista viva', () => {
+	const cloud = (f: { models?: string[]; model?: string }) =>
+		fake({}, ACTIVE, {
+			getProvider: async () => stored({ model: f.model ?? 'gemini-2.5-flash' }),
+			models: async () => f.models ?? ['gemini-2.5-flash', 'gemini-2.5-pro'],
+		});
+
+	test('tras aplicar un preset de nube hay que elegir un modelo antes de darlo por bueno', async () => {
+		const f = fake({}, ACTIVE);
+		const s = useAssistantSettings(MESSAGES, f.deps);
+		await s.refresh();
+		expect(s.modelPending.value).toBe(false);
+		await s.selectPreset(preset('groq'), 'gsk-clave');
+		expect(s.modelPending.value).toBe(true);
+	});
+
+	test('un preset local no exige elegir modelo', async () => {
+		const f = fake({}, ACTIVE);
+		const s = useAssistantSettings(MESSAGES, f.deps);
+		await s.refresh();
+		await s.selectPreset(preset('ollama'));
+		expect(s.modelPending.value).toBe(false);
+	});
+
+	test('lo guardado de nube con un modelo que ya no está en la lista queda pendiente', async () => {
+		const f = cloud({ model: 'modelo-retirado' });
+		const s = useAssistantSettings(MESSAGES, f.deps);
+		await s.refresh();
+		expect(s.modelPending.value).toBe(true);
+	});
+
+	test('lo guardado de nube sin modelo queda pendiente aunque no haya lista', async () => {
+		const f = fake({}, ACTIVE, {
+			getProvider: async () => stored({ model: '' }),
+			models: async () => {
+				throw new Error('sin lista');
+			},
+		});
+		const s = useAssistantSettings(MESSAGES, f.deps);
+		await s.refresh();
+		expect(s.modelPending.value).toBe(true);
+	});
+
+	test('rechaza un modelo fuera de la lista viva y no guarda nada', async () => {
+		const f = cloud({});
+		const s = useAssistantSettings(MESSAGES, f.deps);
+		await s.refresh();
+		f.log.length = 0;
+		s.modelChoice.value = 'modelo-inventado';
+		await s.selectModel();
+		expect(f.log.some((c) => c.startsWith('setProvider:'))).toBe(false);
+		expect(s.confirmingRestart.value).toBe(false);
+	});
+
+	test('un modelo vacío no se guarda', async () => {
+		const f = cloud({});
+		const s = useAssistantSettings(MESSAGES, f.deps);
+		await s.refresh();
+		f.log.length = 0;
+		s.modelChoice.value = '   ';
+		await s.selectModel();
+		expect(f.log.some((c) => c.startsWith('setProvider:'))).toBe(false);
+	});
+
+	test('elegir uno de la lista lo guarda, apaga el pendiente y pide confirmar el reinicio', async () => {
+		const f = fake({}, ACTIVE);
+		const s = useAssistantSettings(MESSAGES, f.deps);
+		await s.refresh();
+		await s.selectPreset(preset('gemini'), 'AIza-clave');
+		s.cancelRestart();
+		expect(s.modelPending.value).toBe(true);
+		// El demonio ya devuelve el proveedor guardado y su lista viva.
+		f.deps.getProvider = async () => stored();
+		f.deps.models = async () => ['gemini-2.5-flash', 'gemini-2.5-pro'];
+		await s.refresh();
+		f.log.length = 0;
+		s.modelChoice.value = 'gemini-2.5-pro';
+		await s.selectModel();
+		expect(f.log).toContain(`setProvider:openai|${stored().url}|gemini-2.5-pro|true`);
+		expect(s.modelPending.value).toBe(false);
+		expect(s.confirmingRestart.value).toBe(true);
+	});
+
+	test('sin lista viva (no se pudo pedir) se acepta el texto elegido', async () => {
+		const f = fake({}, ACTIVE, {
+			getProvider: async () => stored({ model: '' }),
+			models: async () => {
+				throw new Error('sin lista');
+			},
+		});
+		const s = useAssistantSettings(MESSAGES, f.deps);
+		await s.refresh();
+		f.log.length = 0;
+		s.modelChoice.value = 'gemini-2.5-pro';
+		await s.selectModel();
+		expect(f.log).toContain(`setProvider:openai|${stored().url}|gemini-2.5-pro|true`);
 	});
 });
 
