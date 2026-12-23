@@ -974,23 +974,33 @@ export function writeLockSettings(config: Record<string, unknown>, settings: Loc
 // --- Prefijos del lanzador (sección `launcher.prefixes`, vasak-prism#85) ---
 
 /**
- * Los seis prefijos del lanzador, tal como los nombra `vasak.conf`.
+ * Los siete prefijos del lanzador, tal como los nombra `vasak.conf`.
  *
- * Tres toman la consulta entera (`shell`, `web`, `emoji`) y tres acotan con una
- * letra y un espacio (`apps`, `files`, `windows`). El lanzador (`vasak-prism`)
- * los lee de esta misma sección; esta pantalla sólo los edita.
+ * Cuatro toman la consulta entera (`shell`, `web`, `emoji`, `kill`) y tres
+ * acotan con una letra y un espacio (`apps`, `files`, `windows`). El `kill`
+ * (vasak-prism#82) lista y cierra procesos y puertos. El lanzador
+ * (`vasak-prism`) los lee de esta misma sección; esta pantalla sólo los edita.
  */
 export interface LauncherPrefixes {
 	shell: string;
 	web: string;
 	emoji: string;
+	kill: string;
 	apps: string;
 	files: string;
 	windows: string;
 }
 
 /** Las claves, en el orden en que la pantalla las muestra. */
-export const LAUNCHER_PREFIX_KEYS = ['shell', 'web', 'emoji', 'apps', 'files', 'windows'] as const;
+export const LAUNCHER_PREFIX_KEYS = [
+	'shell',
+	'web',
+	'emoji',
+	'kill',
+	'apps',
+	'files',
+	'windows',
+] as const;
 
 export type LauncherPrefixKey = (typeof LAUNCHER_PREFIX_KEYS)[number];
 
@@ -1002,6 +1012,7 @@ export const DEFAULT_LAUNCHER_PREFIXES: LauncherPrefixes = {
 	shell: '>',
 	web: '?',
 	emoji: ':',
+	kill: '!',
 	apps: 'a',
 	files: 'f',
 	windows: 'w',
@@ -1045,6 +1056,7 @@ export function readLauncherPrefixes(config: unknown): LauncherPrefixes {
 		shell: readLauncherPrefix(section, 'shell'),
 		web: readLauncherPrefix(section, 'web'),
 		emoji: readLauncherPrefix(section, 'emoji'),
+		kill: readLauncherPrefix(section, 'kill'),
 		apps: readLauncherPrefix(section, 'apps'),
 		files: readLauncherPrefix(section, 'files'),
 		windows: readLauncherPrefix(section, 'windows'),
@@ -1071,6 +1083,7 @@ export function writeLauncherPrefixes(
 			shell: prefixes.shell,
 			web: prefixes.web,
 			emoji: prefixes.emoji,
+			kill: prefixes.kill,
 			apps: prefixes.apps,
 			files: prefixes.files,
 			windows: prefixes.windows,

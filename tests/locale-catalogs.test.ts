@@ -524,3 +524,17 @@ describe('los catálogos de idioma', () => {
 		expect(es.has('views.home.title')).toBe(true);
 	});
 });
+
+describe('el prefijo kill del lanzador en los catálogos', () => {
+	for (const language of LANGUAGES) {
+		test(`${language}: tienen etiqueta y ayuda las claves views.launcher.prefixes.kill y hints.kill`, async () => {
+			const root = (await catalog(language)) as {
+				views: { launcher: { prefixes: Record<string, unknown>; hints: Record<string, unknown> } };
+			};
+			expect(typeof root.views.launcher.prefixes.kill).toBe('string');
+			expect(root.views.launcher.prefixes.kill).not.toBe('');
+			expect(typeof root.views.launcher.hints.kill).toBe('string');
+			expect(root.views.launcher.hints.kill).not.toBe('');
+		});
+	}
+});

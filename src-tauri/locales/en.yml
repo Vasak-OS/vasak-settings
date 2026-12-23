@@ -1156,6 +1156,7 @@ views:
       shell: Shell
       web: Web search
       emoji: Emoji
+      kill: Processes and ports
       apps: Applications
       files: Files
       windows: Windows
@@ -1163,6 +1164,7 @@ views:
       shell: Sends the text to the shell.
       web: Searches the web.
       emoji: Searches emoji by name.
+      kill: Lists and closes processes and ports.
       apps: Narrows to applications.
       files: Narrows to files.
       windows: Narrows to open windows.

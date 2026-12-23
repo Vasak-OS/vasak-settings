@@ -35,6 +35,7 @@ const SAVED = {
 	shell: '$',
 	web: '/',
 	emoji: ';',
+	kill: 'k',
 	apps: 'x',
 	files: 'y',
 	windows: 'z',
@@ -114,6 +115,58 @@ describe('el campo de un prefijo del lanzador', () => {
 		const { wrapper, input } = emitted('>😀');
 		await input.trigger('input');
 		expect(lastShell(wrapper)).toBe('😀');
+	});
+});
+
+describe('el campo del prefijo de procesos y puertos (kill)', () => {
+	const catalogsOf = (key: string) => textsOf(key).filter((text) => text !== key);
+
+	test('se muestra como campo #launcher-kill en el grupo de consulta entera, con su etiqueta', () => {
+		const wrapper = mount(LauncherPrefixes, {
+			props: { modelValue: { ...DEFAULT_LAUNCHER_PREFIXES } },
+		});
+		const input = wrapper.get('#launcher-kill');
+		expect((input.element as HTMLInputElement).value).toBe('!');
+		expect(catalogsOf('views.launcher.prefixes.kill')).not.toHaveLength(0);
+		expect(textsOf('views.launcher.prefixes.kill')).toContain(input.attributes('aria-label') ?? '');
+
+		// Grupo de consulta entera: la primera sección, junto a shell/web/emoji.
+		const firstGroupIds = wrapper
+			.findAll('input')
+			.map((el) => el.attributes('id'))
+			.slice(0, 4);
+		expect(firstGroupIds).toEqual([
+			'launcher-shell',
+			'launcher-web',
+			'launcher-emoji',
+			'launcher-kill',
+		]);
+	});
+
+	test('editarlo emite el modelo con el kill nuevo y no toca las otras claves', async () => {
+		const wrapper = mount(LauncherPrefixes, {
+			props: { modelValue: { ...DEFAULT_LAUNCHER_PREFIXES } },
+		});
+		const input = wrapper.get('#launcher-kill');
+		(input.element as HTMLInputElement).value = '!k';
+		await input.trigger('input');
+
+		expect(lastModel(wrapper)).toEqual({ ...DEFAULT_LAUNCHER_PREFIXES, kill: 'k' });
+	});
+
+	test('la pantalla guarda el kill editado en vasak.conf', async () => {
+		const wrapper = await mountView();
+		const input = wrapper.get('#launcher-kill');
+		expect((input.element as HTMLInputElement).value).toBe('k');
+		(input.element as HTMLInputElement).value = 'kq';
+		await input.trigger('input');
+		await flushPromises();
+		await applyButton(wrapper).trigger('click');
+		await flushPromises();
+
+		const written = backend.config() as { launcher: { prefixes: Record<string, string> } };
+		expect(written.launcher.prefixes.kill).toBe('q');
+		expect(written.launcher.prefixes.shell).toBe('$');
 	});
 });
 

@@ -1,6 +1,6 @@
 <script lang="ts" setup>
 /**
- * Los seis prefijos del lanzador, para editarlos.
+ * Los siete prefijos del lanzador, para editarlos.
  *
  * Es presentacional: recibe los prefijos y avisa cuando cambian, igual que el
  * resto de los controles. Quien lo usa (`LauncherView`) se encarga de leerlos y
@@ -27,7 +27,7 @@ const emit = defineEmits<{ 'update:modelValue': [LauncherPrefixes] }>();
 const { t } = useI18n();
 
 /** Los que toman la consulta entera, en orden. */
-const DE_CONSULTA: LauncherPrefixKey[] = ['shell', 'web', 'emoji'];
+const DE_CONSULTA: LauncherPrefixKey[] = ['shell', 'web', 'emoji', 'kill'];
 /** Los que acotan con una letra y un espacio. */
 const ACOTAN: LauncherPrefixKey[] = ['apps', 'files', 'windows'];
 
