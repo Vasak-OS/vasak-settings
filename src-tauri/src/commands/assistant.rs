@@ -2060,6 +2060,77 @@ mod tests {
         assert_eq!(unidades, vec!["unidad.service".to_string()]);
     }
 
+    fn alcance_por_posicion() -> AssistantScope {
+        AssistantScope {
+            share_memory: true,
+            share_mail: false,
+            share_calendar: true,
+            share_contacts: false,
+            share_files: true,
+            share_logs: false,
+            logs_allow_system: true,
+            files_roots: vec!["/r".into()],
+            web_allowed_hosts: vec!["h.com".into()],
+            logs_allowed_units: vec!["u.service".into()],
+        }
+    }
+
+    #[test]
+    fn el_cuerpo_de_setscope_pone_cada_campo_en_su_posicion() {
+        let cuerpo = super::scope_body(alcance_por_posicion());
+        assert!(cuerpo.0, "share_memory");
+        assert!(!cuerpo.1, "share_mail");
+        assert!(cuerpo.2, "share_calendar");
+        assert!(!cuerpo.3, "share_contacts");
+        assert!(cuerpo.4, "share_files");
+        assert!(!cuerpo.5, "share_logs");
+        assert!(cuerpo.6, "logs_allow_system");
+        assert_eq!(cuerpo.7, vec!["/r".to_string()], "files_roots");
+        assert_eq!(cuerpo.8, vec!["h.com".to_string()], "web_allowed_hosts");
+        assert_eq!(
+            cuerpo.9,
+            vec!["u.service".to_string()],
+            "logs_allowed_units"
+        );
+    }
+
+    #[test]
+    fn la_respuesta_de_getscope_pone_cada_posicion_en_su_campo() {
+        let reply: super::ScopeTuple = (
+            true,
+            false,
+            true,
+            false,
+            true,
+            false,
+            true,
+            vec!["/r".into()],
+            vec!["h.com".into()],
+            vec!["u.service".into()],
+        );
+        assert_eq!(super::scope_from_reply(reply), alcance_por_posicion());
+    }
+
+    #[test]
+    fn el_alcance_vuelve_igual_tras_ir_y_volver_por_la_tupla() {
+        let alcance = AssistantScope {
+            share_memory: false,
+            share_mail: true,
+            share_calendar: false,
+            share_contacts: true,
+            share_files: false,
+            share_logs: true,
+            logs_allow_system: false,
+            files_roots: vec!["/x".into(), "/y".into()],
+            web_allowed_hosts: vec![],
+            logs_allowed_units: vec!["a.service".into(), "b@1.service".into()],
+        };
+        assert_eq!(
+            super::scope_from_reply(super::scope_body(alcance.clone())),
+            alcance
+        );
+    }
+
     #[test]
     fn el_metodo_desconocido_se_reconoce_para_caer_en_el_aviso_de_actualizar() {
         let mensaje = zbus5::message::Message::method_call("/", "SetProvider")
