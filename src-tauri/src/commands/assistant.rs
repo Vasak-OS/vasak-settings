@@ -996,15 +996,26 @@ pub async fn get_assistant_provider() -> Result<Option<AssistantProvider>, Strin
     }
 }
 
-/// Guarda el alcance fino por D-Bus (`SetScope`, firma `bbbbbbbasasas`). Devuelve
-/// `true` si el demonio lo guardó y `false` si es viejo y no tiene el método
-/// (`UnknownMethod`): ahí la ventana cae a escribir `vasak.conf`, como antes. El
-/// método es nuevo, así que se detecta por [`is_unknown_method`] y no por
-/// [`is_signature_mismatch`]. Un `AccessDenied` u otro error del demonio no se
-/// traga: se devuelve como error.
-#[tauri::command]
-pub async fn set_assistant_scope(scope: AssistantScope) -> Result<bool, String> {
-    let body = (
+/// El cuerpo de `SetScope` y la respuesta de `GetScope`, en el orden del contrato
+/// D-Bus del demonio (firma `bbbbbbbasasas`): siete booleanos y tres listas.
+type ScopeTuple = (
+    bool,
+    bool,
+    bool,
+    bool,
+    bool,
+    bool,
+    bool,
+    Vec<String>,
+    Vec<String>,
+    Vec<String>,
+);
+
+/// Un [`AssistantScope`] como la tupla de `SetScope`, en el orden del contrato.
+/// Pura y testeable (a diferencia de [`set_assistant_scope`], que necesita el bus):
+/// ancla el orden exacto en que cada campo entra en la tupla.
+fn scope_body(scope: AssistantScope) -> ScopeTuple {
+    (
         scope.share_memory,
         scope.share_mail,
         scope.share_calendar,
@@ -1015,7 +1026,47 @@ pub async fn set_assistant_scope(scope: AssistantScope) -> Result<bool, String> 
         scope.files_roots,
         scope.web_allowed_hosts,
         scope.logs_allowed_units,
-    );
+    )
+}
+
+/// La respuesta de `GetScope` como [`AssistantScope`], en el orden del contrato.
+/// Espejo puro de [`scope_body`]: ancla a qué campo va cada posición de la tupla.
+fn scope_from_reply(reply: ScopeTuple) -> AssistantScope {
+    let (
+        share_memory,
+        share_mail,
+        share_calendar,
+        share_contacts,
+        share_files,
+        share_logs,
+        logs_allow_system,
+        files_roots,
+        web_allowed_hosts,
+        logs_allowed_units,
+    ) = reply;
+    AssistantScope {
+        share_memory,
+        share_mail,
+        share_calendar,
+        share_contacts,
+        share_files,
+        share_logs,
+        logs_allow_system,
+        files_roots,
+        web_allowed_hosts,
+        logs_allowed_units,
+    }
+}
+
+/// Guarda el alcance fino por D-Bus (`SetScope`, firma `bbbbbbbasasas`). Devuelve
+/// `true` si el demonio lo guardó y `false` si es viejo y no tiene el método
+/// (`UnknownMethod`): ahí la ventana cae a escribir `vasak.conf`, como antes. El
+/// método es nuevo, así que se detecta por [`is_unknown_method`] y no por
+/// [`is_signature_mismatch`]. Un `AccessDenied` u otro error del demonio no se
+/// traga: se devuelve como error.
+#[tauri::command]
+pub async fn set_assistant_scope(scope: AssistantScope) -> Result<bool, String> {
+    let body = scope_body(scope);
     match assistant_call::<_, ()>("SetScope", None, &body).await? {
         Ok(()) => Ok(true),
         Err(e) if is_unknown_method(&e) => Ok(false),
@@ -1030,42 +1081,8 @@ pub async fn set_assistant_scope(scope: AssistantScope) -> Result<bool, String> 
 /// tiene `GetScope` (la ventana lee entonces `vasak.conf`).
 #[tauri::command]
 pub async fn get_assistant_scope() -> Result<Option<AssistantScope>, String> {
-    type Reply = (
-        bool,
-        bool,
-        bool,
-        bool,
-        bool,
-        bool,
-        bool,
-        Vec<String>,
-        Vec<String>,
-        Vec<String>,
-    );
-    match assistant_call::<_, Reply>("GetScope", None, &()).await? {
-        Ok((
-            share_memory,
-            share_mail,
-            share_calendar,
-            share_contacts,
-            share_files,
-            share_logs,
-            logs_allow_system,
-            files_roots,
-            web_allowed_hosts,
-            logs_allowed_units,
-        )) => Ok(Some(AssistantScope {
-            share_memory,
-            share_mail,
-            share_calendar,
-            share_contacts,
-            share_files,
-            share_logs,
-            logs_allow_system,
-            files_roots,
-            web_allowed_hosts,
-            logs_allowed_units,
-        })),
+    match assistant_call::<_, ScopeTuple>("GetScope", None, &()).await? {
+        Ok(reply) => Ok(Some(scope_from_reply(reply))),
         Err(e) if is_unknown_method(&e) => Ok(None),
         Err(e) => Err(describe(&e)),
     }
