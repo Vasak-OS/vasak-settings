@@ -539,6 +539,9 @@ onMounted(settings.refresh);
 				:description="t('views.assistant.files.description')"
 			>
 				<div class="flex flex-col gap-2">
+					<AlertMessage v-if="settings.scope.value === undefined" tone="info">
+						{{ t('views.assistant.sharing.needsService') }}
+					</AlertMessage>
 					<p v-if="!config.filesRoots.length" class="text-sm text-tx-muted">
 						{{ t('views.assistant.files.empty') }}
 					</p>
@@ -570,6 +573,9 @@ onMounted(settings.refresh);
 				:description="t('views.assistant.web.description')"
 			>
 				<div class="flex flex-col gap-2">
+					<AlertMessage v-if="settings.scope.value === undefined" tone="info">
+						{{ t('views.assistant.sharing.needsService') }}
+					</AlertMessage>
 					<p v-if="!config.webAllowedHosts.length" class="text-sm text-tx-muted">
 						{{ t('views.assistant.web.empty') }}
 					</p>

@@ -310,7 +310,17 @@ export function useAssistantSettings(
 
 	const loadConfig = async () => {
 		try {
-			config.value = readAssistantConfig(await deps.read());
+			const fresh = readAssistantConfig(await deps.read());
+			// Con el alcance leído del demonio, carpetas y sitios son los suyos: lo que dice
+			// `vasak.conf` es viejo y pisarlo haría que el próximo `SetScope` mande listas
+			// desactualizadas (perdería carpetas o reabriría accesos ya quitados).
+			config.value = scope.value
+				? {
+						...fresh,
+						filesRoots: config.value.filesRoots,
+						webAllowedHosts: config.value.webAllowedHosts,
+					}
+				: fresh;
 			nameDraft.value = config.value.name;
 			draft.value = draftOf(config.value);
 		} catch {
@@ -682,8 +692,8 @@ export function useAssistantSettings(
 	// torcerlo. Sólo con un demonio viejo (`setScope` da `false`) se escriben las
 	// carpetas y los sitios en `vasak.conf`, como antes; lo que se comparte con el
 	// proveedor remoto no existe ahí, así que se avisa que no está disponible.
-	// Carpetas, sitios y datos compartidos los lee el puente (y el demonio) al
-	// arrancar: tras guardar se reinician los dos si corren.
+	// Carpetas, sitios y datos compartidos se leen al arrancar: tras guardar se
+	// reinicia el demonio, que arrastra al puente por `PartOf=`.
 	const saveScope = (patch: Partial<AssistantScope>) =>
 		run(messages.errorSaving, async () => {
 			const next = nextScope(patch);
