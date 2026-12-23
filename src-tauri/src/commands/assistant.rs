@@ -41,6 +41,10 @@ use crate::logger::{log_debug, log_error, log_warning};
 const SERVICE: &str = "ar.net.vasak.os.Assistant";
 const PATH: &str = "/ar/net/vasak/os/Assistant";
 const UNIT: &str = "vasak-assistant.service";
+/// El puente de red del asistente (único proceso con `AF_INET`): lee `provider.json`
+/// y `web_allowed_hosts`/`files_roots` al arrancar, así que un cambio de alcance o de
+/// proveedor tiene que reiniciarlo también, no sólo al demonio.
+const BROKER_UNIT: &str = "vasak-assistant-broker.service";
 const ASSISTANT_EXE: &str = "/usr/bin/vasak-assistant";
 const ERROR_PREFIX: &str = "ar.net.vasak.os.Assistant.Error.";
 const UNKNOWN_METHOD: &str = "org.freedesktop.DBus.Error.UnknownMethod";
@@ -603,9 +607,17 @@ pub async fn set_assistant_service_enabled(enabled: bool) -> Result<AssistantUni
     blocking(move || apply_service_steps(enabled)).await
 }
 
+/// Los argumentos de `systemctl --user` para reiniciar el asistente. El puente va
+/// primero: es la frontera dura de hosts y tiene que arrancar con el alcance nuevo
+/// antes de que el demonio le pida nada. `try-restart` no levanta lo que está apagado.
+pub fn restart_args() -> Vec<&'static str> {
+    vec!["try-restart", BROKER_UNIT, UNIT]
+}
+
+/// Reinicia el puente y el demonio (si corren).
 #[tauri::command]
 pub async fn restart_assistant_service() -> Result<(), String> {
-    blocking(|| systemctl(&["try-restart", UNIT])).await
+    blocking(|| systemctl(&restart_args())).await
 }
 
 // ── Pegamento: D-Bus ──────────────────────────────────────────────────────────

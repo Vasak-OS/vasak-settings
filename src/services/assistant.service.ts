@@ -94,6 +94,28 @@ export const assistantProviderLogin = (): Promise<void> => invoke<void>('assista
 export const getAssistantProvider = (): Promise<AssistantProvider | null> =>
 	invoke<AssistantProvider | null>('get_assistant_provider');
 
+/** El alcance fino del asistente en el demonio: qué comparte con un proveedor remoto y qué puede leer. */
+export interface AssistantScope {
+	shareMemory: boolean;
+	shareMail: boolean;
+	shareCalendar: boolean;
+	shareContacts: boolean;
+	shareFiles: boolean;
+	filesRoots: string[];
+	webAllowedHosts: string[];
+}
+
+/**
+ * Guarda el alcance por D-Bus. `true`: el demonio lo guardó; `false`: es viejo y no
+ * tiene `SetScope` (hay que caer a `vasak.conf`). Un rechazo del demonio rechaza la promesa.
+ */
+export const setAssistantScope = (scope: AssistantScope): Promise<boolean> =>
+	invoke<boolean>('set_assistant_scope', { scope });
+
+/** El alcance guardado; `null` si el demonio es viejo y no tiene `GetScope`. */
+export const getAssistantScope = (): Promise<AssistantScope | null> =>
+	invoke<AssistantScope | null>('get_assistant_scope');
+
 /** Cómo está la memoria del asistente; `bytes` es lo que ocupa en disco. */
 export interface AssistantMemoryStatus {
 	enabled: boolean;

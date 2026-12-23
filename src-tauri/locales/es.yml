@@ -293,6 +293,28 @@ views:
         contacts: Contactos
         files: Archivos
         web: Web
+    sharing:
+      title: Compartir con el proveedor remoto
+      description: >-
+        Con un proveedor remoto, Lince sólo envía afuera los datos que encendés acá. Apagado, se queda en tu equipo. Cambiarlo reinicia el asistente.
+      needsService: Encendé el asistente para elegir qué comparte.
+      unsupported: "No disponible: actualizá vasak-assistant"
+      items:
+        shareMemory:
+          label: Memoria
+          hint: Lo que Lince aprendió de vos.
+        shareMail:
+          label: Correo
+          hint: Tus mensajes y sus datos.
+        shareCalendar:
+          label: Calendario
+          hint: Tus eventos y agendas.
+        shareContacts:
+          label: Contactos
+          hint: Tu libreta de contactos.
+        shareFiles:
+          label: Archivos
+          hint: El contenido de las carpetas que puede leer.
     files:
       title: Carpetas que puede leer
       description: >-
