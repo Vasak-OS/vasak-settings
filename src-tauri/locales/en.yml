@@ -318,6 +318,9 @@ views:
         shareLogs:
           label: Logs
           hint: The contents of the logs it can read; they may carry personal data.
+        shareStatus:
+          label: System status
+          hint: "How your computer is doing: CPU, memory, battery, network and processes."
     files:
       title: Folders it can read
       description: >-

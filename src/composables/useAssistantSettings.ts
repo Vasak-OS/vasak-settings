@@ -149,9 +149,15 @@ export interface AssistantMessages {
 	errorScopeUnsupported?: () => string;
 }
 
-/** Lo que se comparte con el proveedor remoto: los seis `share_*` del alcance. */
+/** Lo que se comparte con el proveedor remoto: los siete `share_*` del alcance. */
 export type SharingKey =
-	'shareMemory' | 'shareMail' | 'shareCalendar' | 'shareContacts' | 'shareFiles' | 'shareLogs';
+	| 'shareMemory'
+	| 'shareMail'
+	| 'shareCalendar'
+	| 'shareContacts'
+	| 'shareFiles'
+	| 'shareLogs'
+	| 'shareStatus';
 export type Sharing = Record<SharingKey, boolean>;
 
 const NO_SHARING: Sharing = {
@@ -161,6 +167,7 @@ const NO_SHARING: Sharing = {
 	shareContacts: false,
 	shareFiles: false,
 	shareLogs: false,
+	shareStatus: false,
 };
 
 export interface AssistantSettings {
@@ -412,6 +419,7 @@ export function useAssistantSettings(
 			shareContacts: stored.shareContacts,
 			shareFiles: stored.shareFiles,
 			shareLogs: stored.shareLogs,
+			shareStatus: stored.shareStatus,
 		};
 		logsAllowSystem.value = stored.logsAllowSystem;
 		logsAllowedUnits.value = [...stored.logsAllowedUnits];
