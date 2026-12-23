@@ -52,12 +52,22 @@ import {
 
 const { t } = useI18n();
 
+/** Los cinco datos que se pueden compartir con un proveedor remoto, en el orden del contrato D-Bus. */
+const SHARING_KEYS = [
+	'shareMemory',
+	'shareMail',
+	'shareCalendar',
+	'shareContacts',
+	'shareFiles',
+] as const;
+
 const settings = useAssistantSettings({
 	saved: () => t('views.assistant.saved'),
 	errorSaving: (reason) => t('views.assistant.errorSaving').replace('{0}', () => reason),
 	errorService: (reason) => t('views.assistant.errorService').replace('{0}', () => reason),
 	invalidName: () => t('views.assistant.name.invalid'),
 	emptyKey: () => t('views.assistant.key.empty'),
+	errorScopeUnsupported: () => t('views.assistant.sharing.unsupported'),
 	errorMemory: (reason) => t('views.assistant.memory.error').replace('{0}', () => reason),
 	errorConsent: (reason) => t('views.assistant.consent.error').replace('{0}', () => reason),
 	errorConsentRead: (reason) => t('views.assistant.consent.readError').replace('{0}', () => reason),
@@ -67,6 +77,11 @@ const settings = useAssistantSettings({
 const { unit, status, capabilities, models, hasKey, config, draft, busy } = settings;
 
 const view = computed(() => serviceView(unit.value, status.value));
+// Carpetas y sitios se guardan por D-Bus (o en `vasak.conf` con un demonio viejo, `null`):
+// sin el servicio encendido (`undefined`) no hay dónde guardarlos. Lo que se comparte con
+// el proveedor remoto sólo existe en el demonio nuevo.
+const scopeEditable = computed(() => settings.scope.value !== undefined);
+const sharingEditable = computed(() => !!settings.scope.value);
 const installed = computed(() => !!unit.value?.installed);
 const notice = computed(() => remoteNotice(status.value?.model ?? null));
 const rows = computed(() => consentRows(capabilities.value, settings.consent.value));
@@ -497,10 +512,36 @@ onMounted(settings.refresh);
 			</ConfigSection>
 
 			<ConfigSection
+				:title="t('views.assistant.sharing.title')"
+				:description="t('views.assistant.sharing.description')"
+			>
+				<div class="flex flex-col gap-2">
+					<AlertMessage v-if="settings.scope.value === null" tone="info">
+						{{ t('views.assistant.sharing.unsupported') }}
+					</AlertMessage>
+					<AlertMessage v-else-if="settings.scope.value === undefined" tone="info">
+						{{ t('views.assistant.sharing.needsService') }}
+					</AlertMessage>
+					<SwitchRow
+						v-for="key in SHARING_KEYS"
+						:key="key"
+						:label="t(`views.assistant.sharing.items.${key}.label`)"
+						:description="t(`views.assistant.sharing.items.${key}.hint`)"
+						:model-value="settings.sharing.value[key]"
+						:disabled="busy || !sharingEditable"
+						@update:model-value="(value) => settings.saveSharing(key, value)"
+					/>
+				</div>
+			</ConfigSection>
+
+			<ConfigSection
 				:title="t('views.assistant.files.title')"
 				:description="t('views.assistant.files.description')"
 			>
 				<div class="flex flex-col gap-2">
+					<AlertMessage v-if="settings.scope.value === undefined" tone="info">
+						{{ t('views.assistant.sharing.needsService') }}
+					</AlertMessage>
 					<p v-if="!config.filesRoots.length" class="text-sm text-tx-muted">
 						{{ t('views.assistant.files.empty') }}
 					</p>
@@ -513,14 +554,14 @@ onMounted(settings.refresh);
 						<ActionButton
 							:label="t('views.assistant.files.remove')"
 							variant="secondary"
-							:disabled="busy"
+							:disabled="busy || !scopeEditable"
 							@click="settings.removeFilesRoot(root)"
 						/>
 					</div>
 					<div>
 						<ActionButton
 							:label="t('views.assistant.files.add')"
-							:disabled="busy"
+							:disabled="busy || !scopeEditable"
 							@click="settings.addFilesRoot()"
 						/>
 					</div>
@@ -532,6 +573,9 @@ onMounted(settings.refresh);
 				:description="t('views.assistant.web.description')"
 			>
 				<div class="flex flex-col gap-2">
+					<AlertMessage v-if="settings.scope.value === undefined" tone="info">
+						{{ t('views.assistant.sharing.needsService') }}
+					</AlertMessage>
 					<p v-if="!config.webAllowedHosts.length" class="text-sm text-tx-muted">
 						{{ t('views.assistant.web.empty') }}
 					</p>
@@ -544,7 +588,7 @@ onMounted(settings.refresh);
 						<ActionButton
 							:label="t('views.assistant.web.remove')"
 							variant="secondary"
-							:disabled="busy"
+							:disabled="busy || !scopeEditable"
 							@click="settings.removeWebHost(host)"
 						/>
 					</div>
@@ -562,12 +606,12 @@ onMounted(settings.refresh);
 								v-model="settings.webHostDraft.value"
 								:described-by="describedBy"
 								:placeholder="t('views.assistant.web.placeholder')"
-								:disabled="busy"
+								:disabled="busy || !scopeEditable"
 							/>
 						</FormGroup>
 						<ActionButton
 							:label="t('views.assistant.web.add')"
-							:disabled="busy || !settings.webHostDraft.value.trim()"
+							:disabled="busy || !scopeEditable || !settings.webHostDraft.value.trim()"
 							@click="settings.addWebHost()"
 						/>
 					</form>

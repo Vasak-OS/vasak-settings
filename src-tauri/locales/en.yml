@@ -293,6 +293,28 @@ views:
         contacts: Contacts
         files: Files
         web: Web
+    sharing:
+      title: Share with the remote provider
+      description: >-
+        With a remote provider, Lince only sends out the data you turn on here. Off, it stays on your computer. Changing it restarts the assistant.
+      needsService: Turn the assistant on to choose what it shares.
+      unsupported: "Not available: update vasak-assistant"
+      items:
+        shareMemory:
+          label: Memory
+          hint: What Lince has learned about you.
+        shareMail:
+          label: Mail
+          hint: Your messages and their details.
+        shareCalendar:
+          label: Calendar
+          hint: Your events and schedules.
+        shareContacts:
+          label: Contacts
+          hint: Your address book.
+        shareFiles:
+          label: Files
+          hint: The contents of the folders it can read.
     files:
       title: Folders it can read
       description: >-

@@ -150,6 +150,8 @@ fn main() {
             "set_assistant_provider_key",
             "set_assistant_provider",
             "get_assistant_provider",
+            "set_assistant_scope",
+            "get_assistant_scope",
             "assistant_memory_status",
             "set_assistant_memory_enabled",
             "clear_assistant_memory",

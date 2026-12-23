@@ -16,6 +16,7 @@ import {
 	type AssistantCapability,
 	type AssistantMemoryStatus,
 	type AssistantProvider,
+	type AssistantScope,
 	type AssistantStatus,
 	type AssistantUnitState,
 	assistantCapabilities,
@@ -28,10 +29,12 @@ import {
 	assistantUnitState,
 	clearAssistantMemory,
 	getAssistantProvider,
+	getAssistantScope,
 	restartAssistantService,
 	setAssistantMemoryEnabled,
 	setAssistantProvider,
 	setAssistantProviderKey,
+	setAssistantScope,
 	setAssistantServiceEnabled,
 } from '@/services/assistant.service';
 import { type Decision, listPermissions, setPermission } from '@/services/permissions.service';
@@ -76,6 +79,10 @@ export interface AssistantDeps {
 	providerLogin: () => Promise<void>;
 	/** El proveedor guardado; `null` si el demonio es viejo y no tiene `GetProvider`. */
 	getProvider: () => Promise<AssistantProvider | null>;
+	/** El alcance guardado en el demonio; `null` si es viejo y no tiene `GetScope`. */
+	getScope: () => Promise<AssistantScope | null>;
+	/** Guarda el alcance por D-Bus; `false` si el demonio es viejo (no tiene `SetScope`). */
+	setScope: (scope: AssistantScope) => Promise<boolean>;
 	memoryStatus: () => Promise<AssistantMemoryStatus | null>;
 	setMemoryEnabled: (enabled: boolean) => Promise<void>;
 	clearMemory: () => Promise<void>;
@@ -108,6 +115,8 @@ const defaultDeps: AssistantDeps = {
 	hasSession: assistantHasProviderSession,
 	providerLogin: assistantProviderLogin,
 	getProvider: getAssistantProvider,
+	getScope: getAssistantScope,
+	setScope: setAssistantScope,
 	memoryStatus: assistantMemoryStatus,
 	setMemoryEnabled: setAssistantMemoryEnabled,
 	clearMemory: clearAssistantMemory,
@@ -135,7 +144,22 @@ export interface AssistantMessages {
 	keyKept?: () => string;
 	/** Mensaje de un login web que falló; sin él se usa `errorSaving`. */
 	errorLogin?: (reason: string) => string;
+	/** Un demonio viejo no puede guardar qué se comparte con el proveedor remoto; sin él se usa `errorSaving`. */
+	errorScopeUnsupported?: () => string;
 }
+
+/** Lo que se comparte con el proveedor remoto: los cinco `share_*` del alcance. */
+export type SharingKey =
+	'shareMemory' | 'shareMail' | 'shareCalendar' | 'shareContacts' | 'shareFiles';
+export type Sharing = Record<SharingKey, boolean>;
+
+const NO_SHARING: Sharing = {
+	shareMemory: false,
+	shareMail: false,
+	shareCalendar: false,
+	shareContacts: false,
+	shareFiles: false,
+};
 
 export interface AssistantSettings {
 	unit: Ref<AssistantUnitState | null>;
@@ -209,6 +233,12 @@ export interface AssistantSettings {
 	addWebHost: (host?: string) => Promise<void>;
 	/** Saca un host del alcance web de Lince. */
 	removeWebHost: (host: string) => Promise<void>;
+	/** Lo que se comparte con el proveedor remoto, como lo guarda el demonio (todo apagado si no se leyó). */
+	sharing: Ref<Sharing>;
+	/** `null`: el demonio es viejo y no guarda el alcance; `undefined`: no se leyó. */
+	scope: Ref<AssistantScope | null | undefined>;
+	/** Cambia un dato compartido con el proveedor remoto y guarda el alcance. */
+	saveSharing: (key: SharingKey, value: boolean) => Promise<void>;
 	toggleMemory: (enabled: boolean) => Promise<void>;
 	/** Pide confirmación; no borra. */
 	clearMemory: () => void;
@@ -259,6 +289,8 @@ export function useAssistantSettings(
 	const memoryStatus = ref<AssistantMemoryStatus | null | undefined>(undefined);
 	const memoryError = ref('');
 	const confirmingClear = ref(false);
+	const scope = ref<AssistantScope | null | undefined>(undefined);
+	const sharing = ref<Sharing>({ ...NO_SHARING });
 	const config = ref<AssistantConfig>(readAssistantConfig(null));
 	const nameDraft = ref(config.value.name);
 	const draft = ref<ModelDraft>(draftOf(config.value));
@@ -278,7 +310,17 @@ export function useAssistantSettings(
 
 	const loadConfig = async () => {
 		try {
-			config.value = readAssistantConfig(await deps.read());
+			const fresh = readAssistantConfig(await deps.read());
+			// Con el alcance leído del demonio, carpetas y sitios son los suyos: lo que dice
+			// `vasak.conf` es viejo y pisarlo haría que el próximo `SetScope` mande listas
+			// desactualizadas (perdería carpetas o reabriría accesos ya quitados).
+			config.value = scope.value
+				? {
+						...fresh,
+						filesRoots: config.value.filesRoots,
+						webAllowedHosts: config.value.webAllowedHosts,
+					}
+				: fresh;
 			nameDraft.value = config.value.name;
 			draft.value = draftOf(config.value);
 		} catch {
@@ -328,6 +370,34 @@ export function useAssistantSettings(
 		modelChoice.value = config.value.model;
 	};
 
+	// El alcance fino vive en `provider.json` del demonio (la carpeta que una app
+	// confinada no escribe): se lee por D-Bus y pisa lo que `loadConfig` leyó de
+	// `vasak.conf`. Con un demonio viejo (`null`) quedan las listas de `vasak.conf`.
+	const loadScope = async () => {
+		try {
+			scope.value = await Promise.resolve().then(() => deps.getScope());
+		} catch {
+			scope.value = undefined;
+		}
+		const stored = scope.value;
+		if (!stored) {
+			sharing.value = { ...NO_SHARING };
+			return;
+		}
+		sharing.value = {
+			shareMemory: stored.shareMemory,
+			shareMail: stored.shareMail,
+			shareCalendar: stored.shareCalendar,
+			shareContacts: stored.shareContacts,
+			shareFiles: stored.shareFiles,
+		};
+		config.value = {
+			...config.value,
+			filesRoots: [...stored.filesRoots],
+			webAllowedHosts: [...stored.webAllowedHosts],
+		};
+	};
+
 	const updateModelPending = () => {
 		// Con un cambio sin aplicar la lista viva es la del proveedor anterior.
 		if (restartPending.value) return;
@@ -346,10 +416,12 @@ export function useAssistantSettings(
 		memoryStatus.value = undefined;
 		memoryError.value = '';
 		provider.value = undefined;
+		scope.value = undefined;
 		providerErrors.value = [];
 		derivedPending.value = false;
 		if (!unit.value?.active) return;
 		await loadProvider();
+		await loadScope();
 		const url = config.value.url;
 		const [st, caps, list, key, sess, mem] = await Promise.allSettled([
 			deps.status(),
@@ -608,22 +680,51 @@ export function useAssistantSettings(
 		});
 	};
 
-	// El demonio lee `lince_files_roots` al arrancar, así que un cambio de
-	// carpetas reinicia el servicio si corre, como el del modelo.
-	const saveFilesRoots = (roots: string[]) =>
+	/** El alcance completo con el cambio aplicado; lo que no viene sale de lo leído. */
+	const nextScope = (patch: Partial<AssistantScope>): AssistantScope => ({
+		...sharing.value,
+		filesRoots: [...config.value.filesRoots],
+		webAllowedHosts: [...config.value.webAllowedHosts],
+		...patch,
+	});
+
+	// El alcance se guarda por D-Bus (`SetScope`): una app confinada no puede
+	// torcerlo. Sólo con un demonio viejo (`setScope` da `false`) se escriben las
+	// carpetas y los sitios en `vasak.conf`, como antes; lo que se comparte con el
+	// proveedor remoto no existe ahí, así que se avisa que no está disponible.
+	// Carpetas, sitios y datos compartidos se leen al arrancar: tras guardar se
+	// reinicia el demonio, que arrastra al puente por `PartOf=`.
+	const saveScope = (patch: Partial<AssistantScope>) =>
 		run(messages.errorSaving, async () => {
-			await persist({ filesRoots: roots });
+			const next = nextScope(patch);
+			if (!(await deps.setScope(next))) {
+				const touchesSharing = (Object.keys(patch) as (keyof AssistantScope)[]).some(
+					(key) => key !== 'filesRoots' && key !== 'webAllowedHosts'
+				);
+				if (touchesSharing) {
+					throw new Error(messages.errorScopeUnsupported?.() ?? 'unsupported');
+				}
+				await persist({ filesRoots: next.filesRoots, webAllowedHosts: next.webAllowedHosts });
+			}
 			try {
 				if (unit.value?.active) await deps.restart();
 			} catch (err) {
-				// El archivo ya tiene las carpetas nuevas; que `config` no quede atrás
-				// o la próxima edición restauraría lo recién sacado.
+				// El alcance ya quedó guardado; que `config` no quede atrás o la próxima
+				// edición restauraría lo recién sacado.
 				await loadConfig();
+				await loadScope();
 				throw err;
 			}
 			await refresh();
 			succeed();
 		});
+
+	const saveFilesRoots = (roots: string[]) => saveScope({ filesRoots: roots });
+
+	const saveSharing = (key: SharingKey, value: boolean) => {
+		if (busy.value || scope.value === undefined) return Promise.resolve();
+		return saveScope({ [key]: value });
+	};
 
 	const addFilesRoot = async () => {
 		let dir: string | null;
@@ -640,19 +741,7 @@ export function useAssistantSettings(
 	const removeFilesRoot = (path: string) =>
 		saveFilesRoots(config.value.filesRoots.filter((root) => root !== path));
 
-	// Igual que las carpetas: el demonio lee `web_allowed_hosts` al arrancar.
-	const saveWebHosts = (hosts: string[]) =>
-		run(messages.errorSaving, async () => {
-			await persist({ webAllowedHosts: hosts });
-			try {
-				if (unit.value?.active) await deps.restart();
-			} catch (err) {
-				await loadConfig();
-				throw err;
-			}
-			await refresh();
-			succeed();
-		});
+	const saveWebHosts = (hosts: string[]) => saveScope({ webAllowedHosts: hosts });
 
 	const addWebHost = async (raw = webHostDraft.value) => {
 		const host = normalizeWebHost(raw);
@@ -729,6 +818,9 @@ export function useAssistantSettings(
 		confirmRestart,
 		memoryStatus,
 		memoryError,
+		sharing,
+		scope,
+		saveSharing,
 		confirmingClear,
 		config,
 		nameDraft,
