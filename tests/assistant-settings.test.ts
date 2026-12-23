@@ -92,6 +92,7 @@ function fake(
 		shareFiles: false,
 		shareLogs: false,
 		logsAllowSystem: false,
+		shareStatus: false,
 		logsAllowedUnits: [],
 		filesRoots: Array.isArray(section.lince_files_roots)
 			? (section.lince_files_roots as string[])
@@ -1546,6 +1547,7 @@ describe('useAssistantSettings: alcance fino por D-Bus', () => {
 			shareFiles: false,
 			shareLogs: false,
 			logsAllowSystem: false,
+			shareStatus: false,
 			logsAllowedUnits: [],
 			filesRoots: [],
 			webAllowedHosts: [],
@@ -1565,7 +1567,7 @@ describe('useAssistantSettings: alcance fino por D-Bus', () => {
 		expect(s.config.value.webAllowedHosts).toEqual(['n.org']);
 	});
 
-	test('los seis datos compartidos salen de lo que guarda el demonio', async () => {
+	test('los siete datos compartidos salen de lo que guarda el demonio', async () => {
 		const f = fake({}, ACTIVE, withScope({ shareMail: true, shareFiles: true }));
 		const s = useAssistantSettings(MESSAGES, f.deps);
 		await s.refresh();
@@ -1576,6 +1578,7 @@ describe('useAssistantSettings: alcance fino por D-Bus', () => {
 			shareContacts: false,
 			shareFiles: true,
 			shareLogs: false,
+			shareStatus: false,
 		});
 	});
 
@@ -1586,6 +1589,7 @@ describe('useAssistantSettings: alcance fino por D-Bus', () => {
 		'shareContacts',
 		'shareFiles',
 		'shareLogs',
+		'shareStatus',
 	] as const)(
 		'encender %s llama a setScope con ese campo y conserva el resto del alcance',
 		async (key) => {
@@ -1610,6 +1614,7 @@ describe('useAssistantSettings: alcance fino por D-Bus', () => {
 				shareFiles: false,
 				shareLogs: false,
 				logsAllowSystem: false,
+				shareStatus: false,
 				logsAllowedUnits: [],
 				filesRoots: ['/a'],
 				webAllowedHosts: ['a.com'],
@@ -1620,6 +1625,16 @@ describe('useAssistantSettings: alcance fino por D-Bus', () => {
 			expect(f.log).toContain('restart');
 		}
 	);
+
+	test('el estado del sistema se carga del alcance y se enciende sin pisar el resto', async () => {
+		const f = fake({}, ACTIVE, withScope({ shareStatus: true, logsAllowSystem: true }));
+		const s = useAssistantSettings(MESSAGES, f.deps);
+		await s.refresh();
+		expect(s.sharing.value.shareStatus).toBe(true);
+		await s.saveSharing('shareStatus', false);
+		expect(f.scopeCalls[0].shareStatus).toBe(false);
+		expect(f.scopeCalls[0].logsAllowSystem).toBe(true);
+	});
 
 	test('apagar un dato compartido también se guarda por setScope', async () => {
 		const f = fake({}, ACTIVE, withScope({ shareMail: true }));
@@ -1655,6 +1670,7 @@ describe('useAssistantSettings: alcance fino por D-Bus', () => {
 				shareFiles: false,
 				shareLogs: false,
 				logsAllowSystem: false,
+				shareStatus: false,
 				logsAllowedUnits: [],
 				filesRoots: ['/b'],
 				webAllowedHosts: ['a.com'],
@@ -1700,6 +1716,7 @@ describe('useAssistantSettings: alcance fino por D-Bus', () => {
 		const LOGS = {
 			shareLogs: true,
 			logsAllowSystem: true,
+			shareStatus: false,
 			logsAllowedUnits: ['a.service', 'user@1000.service'],
 		};
 
@@ -1746,6 +1763,7 @@ describe('useAssistantSettings: alcance fino por D-Bus', () => {
 					shareFiles: false,
 					shareLogs: true,
 					logsAllowSystem: true,
+					shareStatus: false,
 					logsAllowedUnits: ['a.service'],
 					filesRoots: ['/a'],
 					webAllowedHosts: ['a.com'],
@@ -1840,6 +1858,7 @@ describe('useAssistantSettings: alcance fino por D-Bus', () => {
 				shareContacts: false,
 				shareFiles: false,
 				shareLogs: false,
+				shareStatus: false,
 			});
 			expect(s.config.value.filesRoots).toEqual(['/vieja']);
 			expect(s.config.value.webAllowedHosts).toEqual(['vieja.com']);

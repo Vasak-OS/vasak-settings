@@ -118,6 +118,7 @@ describe('assistant.service: alcance fino', () => {
 		shareFiles: false,
 		shareLogs: true,
 		logsAllowSystem: true,
+		shareStatus: true,
 		logsAllowedUnits: ['a.service'],
 		filesRoots: ['/a'],
 		webAllowedHosts: ['a.com'],
@@ -140,6 +141,14 @@ describe('assistant.service: alcance fino', () => {
 		expect(sent.scope.logsAllowSystem).toBe(true);
 		expect(sent.scope.logsAllowedUnits).toEqual(['a.service']);
 		expect(await getAssistantScope()).toEqual(SCOPE);
+	});
+
+	test('`shareStatus` viaja a `set_assistant_scope` y vuelve de `get_assistant_scope`', async () => {
+		backend.handlers.get_assistant_scope = () => SCOPE;
+		await setAssistantScope({ ...SCOPE, shareStatus: false });
+		const sent = backend.calls[0].args as { scope: typeof SCOPE };
+		expect(sent.scope.shareStatus).toBe(false);
+		expect((await getAssistantScope())?.shareStatus).toBe(true);
 	});
 
 	test('`false` de guardar y `null` de leer pasan tal cual (demonio viejo)', async () => {

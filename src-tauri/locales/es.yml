@@ -318,6 +318,9 @@ views:
         shareLogs:
           label: Registros
           hint: El contenido de los registros que puede leer; pueden traer datos personales.
+        shareStatus:
+          label: Estado del sistema
+          hint: "Cómo está tu equipo: CPU, memoria, batería, red y procesos."
     files:
       title: Carpetas que puede leer
       description: >-
