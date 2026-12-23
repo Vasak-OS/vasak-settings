@@ -1657,6 +1657,25 @@ describe('useAssistantSettings: alcance fino por D-Bus', () => {
 		expect(f.log).not.toContain('write');
 	});
 
+	test('guardar el nombre no pisa carpetas ni sitios del demonio con los de vasak.conf', async () => {
+		// `vasak.conf` no tiene el alcance: lo único que lo sabe es el demonio.
+		const f = fake({}, ACTIVE, {
+			...withScope({ filesRoots: ['/A', '/B'], webAllowedHosts: ['a.com', 'b.org'] }),
+			pickFolder: async () => '/C',
+		});
+		const s = useAssistantSettings(MESSAGES, f.deps);
+		await s.refresh();
+		s.nameDraft.value = 'Ada';
+		await s.saveName();
+		expect(s.config.value.filesRoots).toEqual(['/A', '/B']);
+		expect(s.config.value.webAllowedHosts).toEqual(['a.com', 'b.org']);
+		await s.addFilesRoot();
+		await s.addWebHost('c.net');
+		expect(f.scopeCalls[0].filesRoots).toEqual(['/A', '/B', '/C']);
+		expect(f.scopeCalls[0].webAllowedHosts).toEqual(['a.com', 'b.org']);
+		expect(f.scopeCalls[1].webAllowedHosts).toEqual(['a.com', 'b.org', 'c.net']);
+	});
+
 	describe('con un demonio viejo (sin GetScope ni SetScope)', () => {
 		test('getScope nulo deja el estado en modo viejo y las listas de vasak.conf', async () => {
 			const f = fake(SCOPED, ACTIVE, OLD_DAEMON);
