@@ -29,7 +29,7 @@ use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use vasak_assistant_protocol::{Capability, MemoryStatus, ModelInfo, ServiceStatus};
 use zbus5::zvariant::{DeserializeDict, OwnedFd, Type};
 use zbus5::Connection;
@@ -72,6 +72,21 @@ pub struct AssistantProvider {
     pub model: String,
     pub allow_remote: bool,
     pub auth_method: String,
+}
+
+/// El alcance fino del asistente tal cual lo guarda el demonio (`provider.json`):
+/// qué datos comparte con un proveedor remoto, y las carpetas y sitios que puede
+/// leer. Mismo orden que la firma D-Bus `bbbbbasas`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AssistantScope {
+    pub share_memory: bool,
+    pub share_mail: bool,
+    pub share_calendar: bool,
+    pub share_contacts: bool,
+    pub share_files: bool,
+    pub files_roots: Vec<String>,
+    pub web_allowed_hosts: Vec<String>,
 }
 
 /// Cómo está la unidad de usuario del asistente.
@@ -419,6 +434,21 @@ pub fn describe_set_provider_error(name: &str) -> String {
             "El asistente no le permite esta operación a esta aplicación.".into()
         }
         Some(_) => "El asistente no pudo guardar el proveedor.".into(),
+        None => describe_service_error(name, None),
+    }
+}
+
+/// El error de `SetScope` en palabras para la ventana.
+pub fn describe_set_scope_error(name: &str) -> String {
+    match name.strip_prefix(ERROR_PREFIX) {
+        Some("InvalidArgs") => {
+            "El asistente rechazó el alcance: revisá las carpetas y los sitios.".into()
+        }
+        Some("Unavailable") => "El asistente no puede guardar el alcance ahora.".into(),
+        Some(ASSISTANT_ACCESS_DENIED) => {
+            "El asistente no le permite esta operación a esta aplicación.".into()
+        }
+        Some(_) => "El asistente no pudo guardar el alcance.".into(),
         None => describe_service_error(name, None),
     }
 }
@@ -948,6 +978,61 @@ pub async fn get_assistant_provider() -> Result<Option<AssistantProvider>, Strin
             model,
             allow_remote,
             auth_method: String::new(),
+        })),
+        Err(e) if is_unknown_method(&e) => Ok(None),
+        Err(e) => Err(describe(&e)),
+    }
+}
+
+/// Guarda el alcance fino por D-Bus (`SetScope`, firma `bbbbbasas`). Devuelve
+/// `true` si el demonio lo guardó y `false` si es viejo y no tiene el método
+/// (`UnknownMethod`): ahí la ventana cae a escribir `vasak.conf`, como antes. El
+/// método es nuevo, así que se detecta por [`is_unknown_method`] y no por
+/// [`is_signature_mismatch`]. Un `AccessDenied` u otro error del demonio no se
+/// traga: se devuelve como error.
+#[tauri::command]
+pub async fn set_assistant_scope(scope: AssistantScope) -> Result<bool, String> {
+    let body = (
+        scope.share_memory,
+        scope.share_mail,
+        scope.share_calendar,
+        scope.share_contacts,
+        scope.share_files,
+        scope.files_roots,
+        scope.web_allowed_hosts,
+    );
+    match assistant_call::<_, ()>("SetScope", None, &body).await? {
+        Ok(()) => Ok(true),
+        Err(e) if is_unknown_method(&e) => Ok(false),
+        Err(e) => Err(match error_parts(&e) {
+            Some((name, _)) => describe_set_scope_error(name),
+            None => "No se pudo hablar con el asistente para guardar el alcance.".into(),
+        }),
+    }
+}
+
+/// El alcance guardado en el demonio. `None` si el servicio instalado todavía no
+/// tiene `GetScope` (la ventana lee entonces `vasak.conf`).
+#[tauri::command]
+pub async fn get_assistant_scope() -> Result<Option<AssistantScope>, String> {
+    type Reply = (bool, bool, bool, bool, bool, Vec<String>, Vec<String>);
+    match assistant_call::<_, Reply>("GetScope", None, &()).await? {
+        Ok((
+            share_memory,
+            share_mail,
+            share_calendar,
+            share_contacts,
+            share_files,
+            files_roots,
+            web_allowed_hosts,
+        )) => Ok(Some(AssistantScope {
+            share_memory,
+            share_mail,
+            share_calendar,
+            share_contacts,
+            share_files,
+            files_roots,
+            web_allowed_hosts,
         })),
         Err(e) if is_unknown_method(&e) => Ok(None),
         Err(e) => Err(describe(&e)),

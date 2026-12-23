@@ -298,6 +298,8 @@ pub fn run() {
             commands::assistant::set_assistant_provider_key,
             commands::assistant::set_assistant_provider,
             commands::assistant::get_assistant_provider,
+            commands::assistant::set_assistant_scope,
+            commands::assistant::get_assistant_scope,
             commands::assistant::assistant_provider_login,
             commands::assistant::assistant_memory_status,
             commands::assistant::set_assistant_memory_enabled,

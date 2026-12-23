@@ -193,6 +193,8 @@
     "allow-set-assistant-provider-key",
     "allow-set-assistant-provider",
     "allow-get-assistant-provider",
+    "allow-set-assistant-scope",
+    "allow-get-assistant-scope",
     "allow-assistant-memory-status",
     "allow-set-assistant-memory-enabled",
     "allow-clear-assistant-memory",
