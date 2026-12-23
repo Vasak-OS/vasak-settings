@@ -52,6 +52,7 @@ import { useI18n } from '@vasakgroup/tauri-plugin-i18n';
 import { AlertMessage, EmptyState, PageHeader, Panel, ThemeIcon } from '@vasakgroup/vue-libvasak';
 import { computed, onMounted, ref } from 'vue';
 import FirewallPanel from '@/components/firewall/FirewallPanel.vue';
+import GalleryMapPrivacyControls from '@/components/gallery/GalleryMapPrivacyControls.vue';
 import AppIcon from '@/components/permissions/AppIcon.vue';
 import ScreenTimePrivacyControls from '@/components/screen-time/ScreenTimePrivacyControls.vue';
 import {
@@ -448,6 +449,11 @@ onMounted(load);
 
 		<!-- El cortafuegos por aplicación (vasak-permissions#93): qué apps salen a la red. -->
 		<FirewallPanel />
+
+		<!-- El mini-mapa de la galería: encenderlo hace que el visor de fotos pida
+		     teselas a la red y saque la ubicación de la foto, así que es un ajuste de
+		     privacidad y vive acá (vasak-gallery#98). -->
+		<GalleryMapPrivacyControls />
 
 		<!-- El tiempo de pantalla: es un registro de uso, y esta es la pantalla donde
 		     se buscan los ajustes de privacidad (vasak-settings#145). Va al final:

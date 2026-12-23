@@ -647,6 +647,16 @@ views:
         service stores it in your data folder, one file per day, and none of it
         leaves this machine.
       open: View screen time
+    galleryMap:
+      title: Location map in the gallery
+      description: >-
+        The photo viewer can show a mini-map of where each photo was taken. To
+        draw it, it requests map images from OpenStreetMap, so the location of the
+        photo you open goes out to that server.
+      toggle: Show the mini-map in the viewer
+      toggleHint: >-
+        When off, the viewer shows the coordinates and a link to view the place on
+        the map, but never reaches the network on its own.
     description: >-
       Which applications may use this computer's camera and microphone, and
       which may read your keys.
