@@ -1937,8 +1937,11 @@ mod tests {
             share_calendar: true,
             share_contacts: false,
             share_files: true,
+            share_logs: true,
+            logs_allow_system: true,
             files_roots: vec!["/a".into()],
             web_allowed_hosts: vec!["a.com".into()],
+            logs_allowed_units: vec!["foo.service".into(), "user@1000.service".into()],
         };
         let json = serde_json::to_value(&alcance).unwrap();
         assert_eq!(
@@ -1949,12 +1952,95 @@ mod tests {
                 "shareCalendar": true,
                 "shareContacts": false,
                 "shareFiles": true,
+                "shareLogs": true,
+                "logsAllowSystem": true,
                 "filesRoots": ["/a"],
                 "webAllowedHosts": ["a.com"],
+                "logsAllowedUnits": ["foo.service", "user@1000.service"],
             })
         );
         let de_vuelta: AssistantScope = serde_json::from_value(json).unwrap();
         assert_eq!(de_vuelta, alcance);
+    }
+
+    #[test]
+    fn los_campos_de_logs_del_alcance_se_leen_de_la_ventana_por_su_nombre() {
+        // Valores distintos por posición: cada campo nuevo cae en el suyo y no en
+        // el vecino (`share_logs` / `logs_allow_system` son dos bools seguidos).
+        let alcance: AssistantScope = serde_json::from_value(serde_json::json!({
+            "shareMemory": false,
+            "shareMail": false,
+            "shareCalendar": false,
+            "shareContacts": false,
+            "shareFiles": false,
+            "shareLogs": true,
+            "logsAllowSystem": false,
+            "filesRoots": [],
+            "webAllowedHosts": [],
+            "logsAllowedUnits": ["x.service"],
+        }))
+        .unwrap();
+        assert!(alcance.share_logs);
+        assert!(!alcance.logs_allow_system);
+        assert_eq!(alcance.logs_allowed_units, vec!["x.service".to_string()]);
+    }
+
+    /// El cuerpo de `SetScope` y la respuesta de `GetScope`, en el orden del
+    /// contrato D-Bus del demonio: siete booleanos y tres listas.
+    type CuerpoAlcance = (
+        bool,
+        bool,
+        bool,
+        bool,
+        bool,
+        bool,
+        bool,
+        Vec<String>,
+        Vec<String>,
+        Vec<String>,
+    );
+
+    #[test]
+    fn la_firma_del_alcance_es_la_del_demonio_con_los_campos_de_logs() {
+        assert_eq!(
+            <CuerpoAlcance as Type>::SIGNATURE.to_string(),
+            "(bbbbbbbasasas)"
+        );
+    }
+
+    #[test]
+    fn el_alcance_con_logs_viaja_en_el_orden_del_contrato_y_vuelve_igual() {
+        // Un valor distinto por posición: si `share_logs` y `logs_allow_system`
+        // (o las tres listas) se cruzaran, el decodificado no daría lo mismo.
+        let cuerpo: CuerpoAlcance = (
+            true,
+            false,
+            true,
+            false,
+            true,
+            true,
+            false,
+            vec!["/raiz".into()],
+            vec!["sitio.com".into()],
+            vec!["unidad.service".into()],
+        );
+        let mensaje = zbus5::message::Message::method_call("/", "SetScope")
+            .unwrap()
+            .build(&cuerpo)
+            .unwrap();
+        // Los argumentos del método son los campos de la tupla: la firma D-Bus del
+        // mensaje es la del contrato, sin el paréntesis del `struct` de Rust.
+        let firma = mensaje.body().signature().to_string();
+        assert_eq!(
+            firma.trim_matches(|c| c == '(' || c == ')'),
+            "bbbbbbbasasas"
+        );
+        let (_, _, _, _, files, logs, sistema, raices, sitios, unidades): CuerpoAlcance =
+            mensaje.body().deserialize().unwrap();
+        assert!(files && logs && !sistema);
+        assert_eq!(raices, vec!["/raiz".to_string()]);
+        assert_eq!(sitios, vec!["sitio.com".to_string()]);
+        assert_eq!(unidades, vec!["unidad.service".to_string()]);
     }
 
     #[test]

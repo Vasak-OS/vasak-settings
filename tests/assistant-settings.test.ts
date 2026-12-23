@@ -90,6 +90,9 @@ function fake(
 		shareCalendar: false,
 		shareContacts: false,
 		shareFiles: false,
+		shareLogs: false,
+		logsAllowSystem: false,
+		logsAllowedUnits: [],
 		filesRoots: Array.isArray(section.lince_files_roots)
 			? (section.lince_files_roots as string[])
 			: [],
@@ -1541,6 +1544,9 @@ describe('useAssistantSettings: alcance fino por D-Bus', () => {
 			shareCalendar: false,
 			shareContacts: false,
 			shareFiles: false,
+			shareLogs: false,
+			logsAllowSystem: false,
+			logsAllowedUnits: [],
 			filesRoots: [],
 			webAllowedHosts: [],
 			...scope,
@@ -1559,7 +1565,7 @@ describe('useAssistantSettings: alcance fino por D-Bus', () => {
 		expect(s.config.value.webAllowedHosts).toEqual(['n.org']);
 	});
 
-	test('los cinco datos compartidos salen de lo que guarda el demonio', async () => {
+	test('los seis datos compartidos salen de lo que guarda el demonio', async () => {
 		const f = fake({}, ACTIVE, withScope({ shareMail: true, shareFiles: true }));
 		const s = useAssistantSettings(MESSAGES, f.deps);
 		await s.refresh();
@@ -1569,10 +1575,18 @@ describe('useAssistantSettings: alcance fino por D-Bus', () => {
 			shareCalendar: false,
 			shareContacts: false,
 			shareFiles: true,
+			shareLogs: false,
 		});
 	});
 
-	test.each(['shareMemory', 'shareMail', 'shareCalendar', 'shareContacts', 'shareFiles'] as const)(
+	test.each([
+		'shareMemory',
+		'shareMail',
+		'shareCalendar',
+		'shareContacts',
+		'shareFiles',
+		'shareLogs',
+	] as const)(
 		'encender %s llama a setScope con ese campo y conserva el resto del alcance',
 		async (key) => {
 			const f = fake(
@@ -1594,6 +1608,9 @@ describe('useAssistantSettings: alcance fino por D-Bus', () => {
 				shareCalendar: false,
 				shareContacts: key !== 'shareContacts',
 				shareFiles: false,
+				shareLogs: false,
+				logsAllowSystem: false,
+				logsAllowedUnits: [],
 				filesRoots: ['/a'],
 				webAllowedHosts: ['a.com'],
 				[key]: true,
@@ -1636,6 +1653,9 @@ describe('useAssistantSettings: alcance fino por D-Bus', () => {
 				shareCalendar: false,
 				shareContacts: false,
 				shareFiles: false,
+				shareLogs: false,
+				logsAllowSystem: false,
+				logsAllowedUnits: [],
 				filesRoots: ['/b'],
 				webAllowedHosts: ['a.com'],
 			},
@@ -1676,6 +1696,137 @@ describe('useAssistantSettings: alcance fino por D-Bus', () => {
 		expect(f.scopeCalls[1].webAllowedHosts).toEqual(['a.com', 'b.org', 'c.net']);
 	});
 
+	describe('alcance de los logs', () => {
+		const LOGS = {
+			shareLogs: true,
+			logsAllowSystem: true,
+			logsAllowedUnits: ['a.service', 'user@1000.service'],
+		};
+
+		test('loadScope carga shareLogs en sharing y los otros dos campos en sus refs', async () => {
+			const f = fake({}, ACTIVE, withScope(LOGS));
+			const s = useAssistantSettings(MESSAGES, f.deps);
+			await s.refresh();
+			expect(s.sharing.value.shareLogs).toBe(true);
+			expect(s.logsAllowSystem.value).toBe(true);
+			expect(s.logsAllowedUnits.value).toEqual(['a.service', 'user@1000.service']);
+		});
+
+		test('apagados por omisión: nada de logs del sistema ni unidades', async () => {
+			const f = fake({}, ACTIVE, withScope({}));
+			const s = useAssistantSettings(MESSAGES, f.deps);
+			await s.refresh();
+			expect(s.sharing.value.shareLogs).toBe(false);
+			expect(s.logsAllowSystem.value).toBe(false);
+			expect(s.logsAllowedUnits.value).toEqual([]);
+		});
+
+		test('saveLogsAllowSystem(true) guarda por setScope conservando el resto y no toca vasak.conf', async () => {
+			const f = fake(
+				{},
+				ACTIVE,
+				withScope({
+					shareMail: true,
+					shareLogs: true,
+					logsAllowedUnits: ['a.service'],
+					filesRoots: ['/a'],
+					webAllowedHosts: ['a.com'],
+				})
+			);
+			const s = useAssistantSettings(MESSAGES, f.deps);
+			await s.refresh();
+			f.log.length = 0;
+			await s.saveLogsAllowSystem(true);
+			expect(f.scopeCalls).toEqual([
+				{
+					shareMemory: false,
+					shareMail: true,
+					shareCalendar: false,
+					shareContacts: false,
+					shareFiles: false,
+					shareLogs: true,
+					logsAllowSystem: true,
+					logsAllowedUnits: ['a.service'],
+					filesRoots: ['/a'],
+					webAllowedHosts: ['a.com'],
+				},
+			]);
+			expect(f.log).not.toContain('write');
+			expect(f.log).toContain('restart');
+		});
+
+		test('saveLogsAllowSystem no hace nada sin alcance leído (servicio apagado)', async () => {
+			const f = fake({}, INACTIVE);
+			const s = useAssistantSettings(MESSAGES, f.deps);
+			await s.refresh();
+			expect(s.scope.value).toBeUndefined();
+			await s.saveLogsAllowSystem(true);
+			expect(f.scopeCalls).toEqual([]);
+		});
+
+		test('saveLogsAllowSystem no hace nada con un demonio viejo (alcance nulo)', async () => {
+			const f = fake(SCOPED, ACTIVE, OLD_DAEMON);
+			const s = useAssistantSettings(MESSAGES, f.deps);
+			await s.refresh();
+			expect(s.scope.value).toBeNull();
+			f.log.length = 0;
+			await s.saveLogsAllowSystem(true);
+			expect(f.scopeCalls).toEqual([]);
+			expect(f.log).not.toContain('write');
+		});
+
+		test('addLogUnit normaliza, guarda por setScope, vacía el borrador y no duplica', async () => {
+			const f = fake({}, ACTIVE, withScope({ logsAllowedUnits: ['a.service'] }));
+			const s = useAssistantSettings(MESSAGES, f.deps);
+			await s.refresh();
+			s.logUnitDraft.value = '  b.service  ';
+			await s.addLogUnit();
+			expect(f.scopeCalls).toHaveLength(1);
+			expect(f.scopeCalls[0].logsAllowedUnits).toEqual(['a.service', 'b.service']);
+			expect(s.logUnitDraft.value).toBe('');
+			await s.addLogUnit('a.service');
+			expect(f.scopeCalls).toHaveLength(1);
+			expect(f.log).not.toContain('write');
+		});
+
+		test('addLogUnit rechaza una unidad inválida o vacía sin guardar nada', async () => {
+			const f = fake({}, ACTIVE, withScope({}));
+			const s = useAssistantSettings(MESSAGES, f.deps);
+			await s.refresh();
+			await s.addLogUnit('foo bar.service');
+			await s.addLogUnit('   ');
+			expect(f.scopeCalls).toEqual([]);
+		});
+
+		test('removeLogUnit saca sólo esa unidad y la guarda por setScope', async () => {
+			const f = fake({}, ACTIVE, withScope({ logsAllowedUnits: ['a.service', 'b.service'] }));
+			const s = useAssistantSettings(MESSAGES, f.deps);
+			await s.refresh();
+			await s.removeLogUnit('a.service');
+			expect(f.scopeCalls[0].logsAllowedUnits).toEqual(['b.service']);
+		});
+
+		test('con un demonio viejo, tocar las unidades avisa «no disponible» y no escribe vasak.conf', async () => {
+			const f = fake(SCOPED, ACTIVE, OLD_DAEMON);
+			const s = useAssistantSettings(WITH_UNSUPPORTED, f.deps);
+			await s.refresh();
+			f.log.length = 0;
+			await s.addLogUnit('a.service');
+			expect(s.error.value).toContain('no disponible: actualizá vasak-assistant');
+			expect(f.log).not.toContain('write');
+			expect(s.logsAllowedUnits.value).toEqual([]);
+		});
+
+		test('si setScope responde false tras leer el alcance, el campo de logs avisa «no disponible»', async () => {
+			const f = fake({}, ACTIVE, { ...withScope({}), setScope: async () => false });
+			const s = useAssistantSettings(WITH_UNSUPPORTED, f.deps);
+			await s.refresh();
+			await s.saveLogsAllowSystem(true);
+			expect(s.error.value).toContain('no disponible: actualizá vasak-assistant');
+			expect(f.log).not.toContain('write');
+		});
+	});
+
 	describe('con un demonio viejo (sin GetScope ni SetScope)', () => {
 		test('getScope nulo deja el estado en modo viejo y las listas de vasak.conf', async () => {
 			const f = fake(SCOPED, ACTIVE, OLD_DAEMON);
@@ -1688,6 +1839,7 @@ describe('useAssistantSettings: alcance fino por D-Bus', () => {
 				shareCalendar: false,
 				shareContacts: false,
 				shareFiles: false,
+				shareLogs: false,
 			});
 			expect(s.config.value.filesRoots).toEqual(['/vieja']);
 			expect(s.config.value.webAllowedHosts).toEqual(['vieja.com']);

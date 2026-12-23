@@ -10,6 +10,7 @@ import {
 	type ModelDraft,
 	normalizeAssistantName,
 	normalizedDraftUrl,
+	normalizeLogUnit,
 	normalizeWebHost,
 	readAssistantConfig,
 	validateModelDraft,
@@ -364,5 +365,29 @@ describe('sitios web permitidos en la configuración', () => {
 		const config = { assistant: { web_allowed_hosts: ['a.com'] } };
 		writeAssistantConfig(config, { webAllowedHosts: [] });
 		expect('web_allowed_hosts' in config.assistant).toBe(false);
+	});
+});
+
+describe('normalizeLogUnit', () => {
+	test('recorta los espacios', () => {
+		expect(normalizeLogUnit('  foo.service \n')).toBe('foo.service');
+	});
+
+	test('acepta unidades systemd comunes', () => {
+		expect(normalizeLogUnit('foo.service')).toBe('foo.service');
+		expect(normalizeLogUnit('user@1000.service')).toBe('user@1000.service');
+		expect(normalizeLogUnit('dbus-broker.service')).toBe('dbus-broker.service');
+	});
+
+	test('un valor vacío o de puros espacios da vacío', () => {
+		expect(normalizeLogUnit('')).toBe('');
+		expect(normalizeLogUnit('   ')).toBe('');
+	});
+
+	test('rechaza nombres con caracteres fuera del patrón', () => {
+		expect(normalizeLogUnit('foo bar.service')).toBe('');
+		expect(normalizeLogUnit('foo;rm.service')).toBe('');
+		expect(normalizeLogUnit('-foo.service')).toBe('');
+		expect(normalizeLogUnit('a/b.service')).toBe('');
 	});
 });
