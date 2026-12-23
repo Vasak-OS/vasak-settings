@@ -315,6 +315,9 @@ views:
         shareFiles:
           label: Archivos
           hint: El contenido de las carpetas que puede leer.
+        shareLogs:
+          label: Registros
+          hint: El contenido de los registros que puede leer; pueden traer datos personales.
     files:
       title: Carpetas que puede leer
       description: >-
@@ -333,6 +336,27 @@ views:
       placeholder: ejemplo.org
       add: Agregar sitio
       remove: Quitar
+    logs:
+      title: Registros (logs) que puede leer
+      description: >-
+        Lince puede leer los registros para ayudarte a diagnosticar problemas. Los
+        registros traen datos personales; el del sistema es más sensible que el
+        tuyo. Cambiarlo reinicia el asistente.
+      system:
+        label: Leer el registro del sistema
+        hint: >-
+          Además del tuyo, el journal del sistema (servicios y arranque). Es más
+          sensible: puede exponer actividad de todo el equipo. Apagado por omisión.
+      units:
+        title: Unidades que puede consultar
+        description: >-
+          Acotá los registros a estos servicios (por ejemplo, NetworkManager.service).
+          Sin ninguna, Lince ve todo tu journal de usuario.
+        empty: Todavía no agregaste ninguna unidad.
+        label: Unidad
+        placeholder: ejemplo.service
+        add: Agregar unidad
+        remove: Quitar
     memory:
       title: Memoria
       label: Recordar entre conversaciones

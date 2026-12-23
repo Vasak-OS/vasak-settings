@@ -74,9 +74,10 @@ pub struct AssistantProvider {
     pub auth_method: String,
 }
 
-/// El alcance fino del asistente tal cual lo guarda el demonio (`provider.json`):
-/// qué datos comparte con un proveedor remoto, y las carpetas y sitios que puede
-/// leer. Mismo orden que la firma D-Bus `bbbbbasas`.
+/// El alcance fino del asistente tal cual lo guarda el demonio (`scope.json`):
+/// qué datos comparte con un proveedor remoto, las carpetas y sitios que puede
+/// leer, y el alcance de los logs (si lee el journal del sistema y qué unidades).
+/// Mismo orden que la firma D-Bus `bbbbbbbasasas`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AssistantScope {
@@ -85,8 +86,16 @@ pub struct AssistantScope {
     pub share_calendar: bool,
     pub share_contacts: bool,
     pub share_files: bool,
+    /// Si los logs se envían a un proveedor remoto (`share_logs_with_remote`).
+    pub share_logs: bool,
+    /// Si Lince puede leer el journal del sistema (`logs_allow_system`); más
+    /// sensible que el de usuario.
+    pub logs_allow_system: bool,
     pub files_roots: Vec<String>,
     pub web_allowed_hosts: Vec<String>,
+    /// Las unidades a las que se acota la consulta de logs; vacío = journal de
+    /// usuario completo.
+    pub logs_allowed_units: Vec<String>,
 }
 
 /// Cómo está la unidad de usuario del asistente.
@@ -987,7 +996,7 @@ pub async fn get_assistant_provider() -> Result<Option<AssistantProvider>, Strin
     }
 }
 
-/// Guarda el alcance fino por D-Bus (`SetScope`, firma `bbbbbasas`). Devuelve
+/// Guarda el alcance fino por D-Bus (`SetScope`, firma `bbbbbbbasasas`). Devuelve
 /// `true` si el demonio lo guardó y `false` si es viejo y no tiene el método
 /// (`UnknownMethod`): ahí la ventana cae a escribir `vasak.conf`, como antes. El
 /// método es nuevo, así que se detecta por [`is_unknown_method`] y no por
@@ -1001,8 +1010,11 @@ pub async fn set_assistant_scope(scope: AssistantScope) -> Result<bool, String> 
         scope.share_calendar,
         scope.share_contacts,
         scope.share_files,
+        scope.share_logs,
+        scope.logs_allow_system,
         scope.files_roots,
         scope.web_allowed_hosts,
+        scope.logs_allowed_units,
     );
     match assistant_call::<_, ()>("SetScope", None, &body).await? {
         Ok(()) => Ok(true),
@@ -1018,7 +1030,18 @@ pub async fn set_assistant_scope(scope: AssistantScope) -> Result<bool, String> 
 /// tiene `GetScope` (la ventana lee entonces `vasak.conf`).
 #[tauri::command]
 pub async fn get_assistant_scope() -> Result<Option<AssistantScope>, String> {
-    type Reply = (bool, bool, bool, bool, bool, Vec<String>, Vec<String>);
+    type Reply = (
+        bool,
+        bool,
+        bool,
+        bool,
+        bool,
+        bool,
+        bool,
+        Vec<String>,
+        Vec<String>,
+        Vec<String>,
+    );
     match assistant_call::<_, Reply>("GetScope", None, &()).await? {
         Ok((
             share_memory,
@@ -1026,16 +1049,22 @@ pub async fn get_assistant_scope() -> Result<Option<AssistantScope>, String> {
             share_calendar,
             share_contacts,
             share_files,
+            share_logs,
+            logs_allow_system,
             files_roots,
             web_allowed_hosts,
+            logs_allowed_units,
         )) => Ok(Some(AssistantScope {
             share_memory,
             share_mail,
             share_calendar,
             share_contacts,
             share_files,
+            share_logs,
+            logs_allow_system,
             files_roots,
             web_allowed_hosts,
+            logs_allowed_units,
         })),
         Err(e) if is_unknown_method(&e) => Ok(None),
         Err(e) => Err(describe(&e)),

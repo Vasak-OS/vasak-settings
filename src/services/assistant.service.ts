@@ -101,8 +101,14 @@ export interface AssistantScope {
 	shareCalendar: boolean;
 	shareContacts: boolean;
 	shareFiles: boolean;
+	/** Si los logs se envían a un proveedor remoto (`share_logs_with_remote`). */
+	shareLogs: boolean;
+	/** Si Lince puede leer el journal del sistema; más sensible que el de usuario. */
+	logsAllowSystem: boolean;
 	filesRoots: string[];
 	webAllowedHosts: string[];
+	/** Unidades a las que se acota la consulta de logs; vacío = journal de usuario completo. */
+	logsAllowedUnits: string[];
 }
 
 /**
