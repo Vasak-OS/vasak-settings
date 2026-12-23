@@ -139,6 +139,35 @@ export function writeGamificationEnabled(config: Record<string, unknown>, enable
 }
 
 /**
+ * Si la galería puede mostrar el mini-mapa embebido de la ubicación de una foto
+ * (vasak-gallery#98).
+ *
+ * La sección `gallery` no existe en el archivo hasta que alguien toca el
+ * interruptor, y **la clave ausente significa apagado**: el mapa no se enciende
+ * solo porque mostrarlo saca las coordenadas de la foto a un servidor de teselas,
+ * y eso se elige. `vasak-gallery` lee `gallery.embed_map` con este mismo criterio
+ * —el contrato es la sección, la clave y que ausente vale por apagado—, y su
+ * valor de fábrica está en el skel de `vasak-desktop-settings`.
+ */
+export function readGalleryEmbedMap(config: unknown): boolean {
+	const section =
+		config && typeof config === 'object'
+			? ((config as Record<string, unknown>).gallery as Record<string, unknown> | undefined)
+			: undefined;
+	return configBoolean(section?.embed_map, false);
+}
+
+/**
+ * Deja la sección `gallery` con el interruptor del mini-mapa puesto, conservando
+ * lo que ya hubiera: es compartida con otras claves de la galería, y
+ * reemplazarla entera las borraría.
+ */
+export function writeGalleryEmbedMap(config: Record<string, unknown>, enabled: boolean): void {
+	const previous = (config.gallery as Record<string, unknown> | undefined) ?? {};
+	config.gallery = { ...previous, embed_map: enabled };
+}
+
+/**
  * Lo que el panel muestra y se puede apagar, en el orden en que aparece.
  *
  * Las primeras cinco son los indicadores de siempre; las cinco últimas se
