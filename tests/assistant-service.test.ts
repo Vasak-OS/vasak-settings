@@ -11,10 +11,12 @@ import {
 	assistantStatus,
 	assistantUnitState,
 	clearAssistantMemory,
+	getAssistantScope,
 	restartAssistantService,
 	setAssistantMemoryEnabled,
 	setAssistantProvider,
 	setAssistantProviderKey,
+	setAssistantScope,
 	setAssistantServiceEnabled,
 } from '../src/services/assistant.service';
 import { type FakeBackend, fakeBackend } from './screen-time-backend';
@@ -104,5 +106,40 @@ describe('assistant.service', () => {
 			throw new Error('El asistente no está en ejecución.');
 		};
 		await expect(assistantStatus()).rejects.toThrow('no está en ejecución');
+	});
+});
+
+describe('assistant.service: alcance fino', () => {
+	const SCOPE = {
+		shareMemory: true,
+		shareMail: false,
+		shareCalendar: false,
+		shareContacts: true,
+		shareFiles: false,
+		filesRoots: ['/a'],
+		webAllowedHosts: ['a.com'],
+	};
+
+	test('el alcance se guarda con `set_assistant_scope` y se lee con `get_assistant_scope`', async () => {
+		await setAssistantScope(SCOPE);
+		await getAssistantScope();
+		expect(backend.calls).toEqual([
+			{ command: 'set_assistant_scope', args: { scope: SCOPE } },
+			{ command: 'get_assistant_scope', args: undefined },
+		]);
+	});
+
+	test('`false` de guardar y `null` de leer pasan tal cual (demonio viejo)', async () => {
+		backend.handlers.set_assistant_scope = () => false;
+		backend.handlers.get_assistant_scope = () => null;
+		expect(await setAssistantScope(SCOPE)).toBe(false);
+		expect(await getAssistantScope()).toBeNull();
+	});
+
+	test('un rechazo del demonio rechaza la promesa y no se disfraza de demonio viejo', async () => {
+		backend.handlers.set_assistant_scope = () => {
+			throw new Error('args inválidos');
+		};
+		await expect(setAssistantScope(SCOPE)).rejects.toThrow('args inválidos');
 	});
 });

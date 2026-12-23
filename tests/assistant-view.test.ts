@@ -9,6 +9,7 @@ import * as i18n from '@vasakgroup/tauri-plugin-i18n';
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils';
 import type {
 	AssistantMemoryStatus,
+	AssistantScope,
 	AssistantStatus,
 	AssistantUnitState,
 } from '../src/services/assistant.service';
@@ -33,6 +34,20 @@ function withCatalog() {
 			({ t: (key: string) => textsOf(key)[1] ?? key }) as unknown as ReturnType<typeof i18n.useI18n>
 	);
 }
+
+let scopeState: AssistantScope | null = null;
+
+const scopeFrom = (saved: Record<string, unknown>): AssistantScope => ({
+	shareMemory: false,
+	shareMail: false,
+	shareCalendar: false,
+	shareContacts: false,
+	shareFiles: false,
+	filesRoots: Array.isArray(saved.lince_files_roots) ? (saved.lince_files_roots as string[]) : [],
+	webAllowedHosts: Array.isArray(saved.web_allowed_hosts)
+		? (saved.web_allowed_hosts as string[])
+		: [],
+});
 
 let catalogSpy: Mock<typeof i18n.useI18n> | null = null;
 let backend: FakeBackend;
@@ -69,8 +84,19 @@ async function mountView(opts: {
 	capabilities?: { domain: string; available: boolean; reason: string }[];
 	/** El proveedor del demonio; por omisión lo que diga `config.assistant`. `null`: demonio viejo. */
 	provider?: { backend: string; url: string; model: string; allowRemote: boolean } | null;
+	/** El alcance del demonio; por omisión sale de `config.assistant`. `null`: demonio viejo (sin `GetScope`/`SetScope`). */
+	scope?: AssistantScope | null;
 }) {
 	backend = fakeBackend(opts.config ?? {});
+	const saved = (opts.config?.assistant ?? {}) as Record<string, unknown>;
+	scopeState = opts.scope === undefined ? scopeFrom(saved) : opts.scope;
+	const oldDaemon = scopeState === null;
+	backend.handlers.get_assistant_scope = () => (oldDaemon ? null : structuredClone(scopeState));
+	backend.handlers.set_assistant_scope = (args) => {
+		if (oldDaemon) return false;
+		scopeState = structuredClone(args?.scope) as AssistantScope;
+		return true;
+	};
 	backend.handlers.assistant_unit_state = () => opts.unit ?? ACTIVE;
 	backend.handlers.assistant_status = () => opts.status ?? status(true, '127.0.0.1');
 	backend.handlers.assistant_capabilities = () =>
@@ -136,8 +162,8 @@ describe('la pantalla del asistente', () => {
 	test('el consentimiento: las cinco filas se pueden tocar', async () => {
 		const wrapper = await mountView({});
 		const switches = wrapper.findAll('[role="switch"]');
-		// Servicio + cinco dominios + memoria.
-		expect(switches).toHaveLength(7);
+		// Servicio + cinco dominios + cinco datos compartidos + memoria.
+		expect(switches).toHaveLength(12);
 		for (const row of switches.slice(1, 6)) {
 			expect(row.attributes('disabled')).toBeUndefined();
 		}
@@ -464,8 +490,7 @@ describe('la pantalla del asistente', () => {
 });
 
 describe('los sitios web que puede leer Lince en la pantalla', () => {
-	const webHosts = () =>
-		(backend.config().assistant as Record<string, unknown> | undefined)?.web_allowed_hosts;
+	const webHosts = () => scopeState?.webAllowedHosts;
 	const addButton = (wrapper: VueWrapper) =>
 		wrapper
 			.findAll('button')
@@ -516,8 +541,70 @@ describe('los sitios web que puede leer Lince en la pantalla', () => {
 	});
 });
 
+describe('«Compartir con el proveedor remoto» en la pantalla', () => {
+	// Servicio (0) + cinco dominios (1-5) + cinco datos compartidos (6-10) + memoria (11).
+	const sharingSwitches = (wrapper: VueWrapper) => wrapper.findAll('[role="switch"]').slice(6, 11);
+	const SCOPE: AssistantScope = {
+		shareMemory: false,
+		shareMail: true,
+		shareCalendar: false,
+		shareContacts: false,
+		shareFiles: false,
+		filesRoots: ['/a'],
+		webAllowedHosts: ['a.com'],
+	};
+	const unsupportedShown = (wrapper: VueWrapper) =>
+		textsOf('views.assistant.sharing.unsupported').some((text) => wrapper.text().includes(text));
+
+	test('muestra los cinco interruptores con lo que guarda el demonio', async () => {
+		const wrapper = await mountView({ scope: SCOPE });
+		const switches = sharingSwitches(wrapper);
+		expect(switches).toHaveLength(5);
+		expect(switches.map((sw) => sw.attributes('aria-checked'))).toEqual([
+			'false',
+			'true',
+			'false',
+			'false',
+			'false',
+		]);
+		expect(switches.every((sw) => sw.attributes('disabled') === undefined)).toBe(true);
+		expect(unsupportedShown(wrapper)).toBe(false);
+	});
+
+	test('encender uno guarda el alcance por D-Bus con ese campo y no escribe vasak.conf', async () => {
+		const wrapper = await mountView({ scope: SCOPE });
+		await sharingSwitches(wrapper)[4].trigger('click');
+		await flushPromises();
+		expect(scopeState).toEqual({ ...SCOPE, shareFiles: true });
+		expect(backend.commands()).toContain('set_assistant_scope');
+		expect(backend.writes()).toEqual([]);
+	});
+
+	test('con un demonio viejo avisa «no disponible» y deshabilita los interruptores', async () => {
+		const wrapper = await mountView({ scope: null });
+		expect(unsupportedShown(wrapper)).toBe(true);
+		expect(sharingSwitches(wrapper).every((sw) => sw.attributes('disabled') !== undefined)).toBe(
+			true
+		);
+	});
+
+	test('con un demonio viejo las carpetas y los sitios siguen yendo a vasak.conf', async () => {
+		const wrapper = await mountView({
+			scope: null,
+			config: { assistant: { web_allowed_hosts: ['a.com', 'b.org'] } },
+		});
+		const quitar = wrapper
+			.findAll('button')
+			.filter((b) => textsOf('views.assistant.web.remove').includes(b.text().trim()));
+		await quitar[0].trigger('click');
+		await flushPromises();
+		const section = backend.config().assistant as Record<string, unknown>;
+		expect(section.web_allowed_hosts).toEqual(['b.org']);
+	});
+});
+
 describe('la memoria del asistente en la pantalla', () => {
-	const memorySwitch = (wrapper: VueWrapper) => wrapper.findAll('[role="switch"]')[6];
+	const memorySwitch = (wrapper: VueWrapper) => wrapper.findAll('[role="switch"]')[11];
 	const shown = (wrapper: VueWrapper, key: string) =>
 		textsOf(key).some((text) => wrapper.text().includes(text));
 	const clearCalls = () => backend.commands().filter((c) => c === 'clear_assistant_memory');

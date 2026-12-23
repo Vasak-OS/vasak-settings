@@ -15,6 +15,7 @@ import {
 import type {
 	AssistantMemoryStatus,
 	AssistantProvider,
+	AssistantScope,
 	AssistantStatus,
 	AssistantUnitState,
 } from '../src/services/assistant.service';
@@ -53,7 +54,17 @@ interface Fake {
 	/** Las consultas de sesión (`hasSession`), aparte de `log` para no tocar sus igualdades. */
 	sessionCalls: string[];
 	file: () => Record<string, unknown>;
+	/** Lo que guardó el demonio por `setScope` (el alcance fino), tal cual. */
+	scope: () => AssistantScope;
+	/** Cada alcance recibido por `setScope`, en orden. */
+	scopeCalls: AssistantScope[];
 }
+
+/** Un demonio viejo: no tiene `GetScope` ni `SetScope` (devuelve `UnknownMethod`). */
+const OLD_DAEMON: Partial<AssistantDeps> = {
+	getScope: async () => null,
+	setScope: async () => false,
+};
 
 function fake(
 	initial: Record<string, unknown>,
@@ -72,6 +83,21 @@ function fake(
 		allowRemote: section.allow_remote === true,
 		authMethod: 'api_key',
 	};
+	// El demonio guarda su propio alcance: arranca con lo que diga el archivo.
+	let scope: AssistantScope = {
+		shareMemory: false,
+		shareMail: false,
+		shareCalendar: false,
+		shareContacts: false,
+		shareFiles: false,
+		filesRoots: Array.isArray(section.lince_files_roots)
+			? (section.lince_files_roots as string[])
+			: [],
+		webAllowedHosts: Array.isArray(section.web_allowed_hosts)
+			? (section.web_allowed_hosts as string[])
+			: [],
+	};
+	const scopeCalls: AssistantScope[] = [];
 	const log: string[] = [];
 	const authMethods: string[] = [];
 	const sessionCalls: string[] = [];
@@ -132,6 +158,16 @@ function fake(
 			log.push('getProvider');
 			return provider;
 		},
+		getScope: async () => {
+			log.push('getScope');
+			return structuredClone(scope);
+		},
+		setScope: async (next) => {
+			log.push('setScope');
+			scopeCalls.push(structuredClone(next));
+			scope = structuredClone(next);
+			return true;
+		},
 		memoryStatus: async () => {
 			log.push('memoryStatus');
 			return memory;
@@ -150,7 +186,7 @@ function fake(
 		},
 		...overrides,
 	};
-	return { deps, log, authMethods, sessionCalls, file: () => file };
+	return { deps, log, authMethods, sessionCalls, file: () => file, scope: () => scope, scopeCalls };
 }
 
 const DBUS = ['status', 'capabilities', 'models', 'memoryStatus'];
@@ -873,10 +909,9 @@ describe('useAssistantSettings: modelo de la lista viva', () => {
 });
 
 describe('useAssistantSettings: carpetas de Lince', () => {
-	const roots = (f: Fake) =>
-		(f.file().assistant as Record<string, unknown> | undefined)?.lince_files_roots;
+	const roots = (f: Fake) => f.scope().filesRoots;
 
-	test('agregar abre el selector, persiste la lista con la carpeta nueva y reinicia si corre', async () => {
+	test('agregar abre el selector, guarda el alcance por D-Bus con la carpeta nueva y reinicia si corre', async () => {
 		const f = fake({ assistant: { name: 'Ada', lince_files_roots: ['/a'] } }, ACTIVE, {
 			pickFolder: async () => '/b',
 		});
@@ -885,8 +920,10 @@ describe('useAssistantSettings: carpetas de Lince', () => {
 		f.log.length = 0;
 		await s.addFilesRoot();
 		expect(roots(f)).toEqual(['/a', '/b']);
-		expect((f.file().assistant as Record<string, unknown>).name).toBe('Ada');
-		expect(f.log.indexOf('write')).toBeLessThan(f.log.indexOf('restart'));
+		// Va por `setScope`: `vasak.conf` no se toca.
+		expect(f.log).not.toContain('write');
+		expect(f.scopeCalls).toHaveLength(1);
+		expect(f.log.indexOf('setScope')).toBeLessThan(f.log.indexOf('restart'));
 		expect(s.config.value.filesRoots).toEqual(['/a', '/b']);
 		expect(s.successMessage.value).toBe('guardado');
 	});
@@ -909,7 +946,7 @@ describe('useAssistantSettings: carpetas de Lince', () => {
 		f.log.length = 0;
 		await s.addFilesRoot();
 		expect(roots(f)).toEqual(['/a']);
-		expect(f.log).not.toContain('write');
+		expect(f.log).not.toContain('setScope');
 		expect(f.log).not.toContain('restart');
 	});
 
@@ -921,12 +958,12 @@ describe('useAssistantSettings: carpetas de Lince', () => {
 		await s.refresh();
 		f.log.length = 0;
 		await s.addFilesRoot();
-		expect(f.log).not.toContain('write');
+		expect(f.log).not.toContain('setScope');
 		expect(f.log).not.toContain('restart');
 		expect(s.successMessage.value).toBe('');
 	});
 
-	test('quitar persiste la lista sin esa carpeta y reinicia si corre', async () => {
+	test('quitar guarda el alcance por D-Bus sin esa carpeta y reinicia si corre', async () => {
 		const f = fake({ assistant: { lince_files_roots: ['/a', '/b'] } }, ACTIVE);
 		const s = useAssistantSettings(MESSAGES, f.deps);
 		await s.refresh();
@@ -936,12 +973,12 @@ describe('useAssistantSettings: carpetas de Lince', () => {
 		expect(f.log).toContain('restart');
 	});
 
-	test('quitar la última carpeta borra la clave', async () => {
+	test('quitar la última carpeta deja la lista vacía', async () => {
 		const f = fake({ assistant: { lince_files_roots: ['/a'] } }, INACTIVE);
 		const s = useAssistantSettings(MESSAGES, f.deps);
 		await s.refresh();
 		await s.removeFilesRoot('/a');
-		expect(roots(f)).toBeUndefined();
+		expect(roots(f)).toEqual([]);
 	});
 
 	test('si el reinicio falla, config se reconcilia con lo persistido y queda el error', async () => {
@@ -969,7 +1006,7 @@ describe('useAssistantSettings: carpetas de Lince', () => {
 		f.log.length = 0;
 		await s.addFilesRoot();
 		expect(s.error.value).toContain('sin selector');
-		expect(f.log).not.toContain('write');
+		expect(f.log).not.toContain('setScope');
 	});
 });
 
@@ -1405,10 +1442,9 @@ describe('la lectura del consentimiento', () => {
 });
 
 describe('useAssistantSettings: sitios web de Lince', () => {
-	const hosts = (f: Fake) =>
-		(f.file().assistant as Record<string, unknown> | undefined)?.web_allowed_hosts;
+	const hosts = (f: Fake) => f.scope().webAllowedHosts;
 
-	test('agregar normaliza el host, persiste, vacía el borrador y reinicia si corre', async () => {
+	test('agregar normaliza el host, guarda el alcance por D-Bus, vacía el borrador y reinicia si corre', async () => {
 		const f = fake({ assistant: { name: 'Ada', web_allowed_hosts: ['a.com'] } }, ACTIVE);
 		const s = useAssistantSettings(MESSAGES, f.deps);
 		await s.refresh();
@@ -1416,8 +1452,10 @@ describe('useAssistantSettings: sitios web de Lince', () => {
 		s.webHostDraft.value = ' https://Es.Wikipedia.org:8443/wiki/X ';
 		await s.addWebHost();
 		expect(hosts(f)).toEqual(['a.com', 'es.wikipedia.org']);
-		expect((f.file().assistant as Record<string, unknown>).name).toBe('Ada');
-		expect(f.log.indexOf('write')).toBeLessThan(f.log.indexOf('restart'));
+		// Va por `setScope`: `vasak.conf` no se toca.
+		expect(f.log).not.toContain('write');
+		expect(f.scopeCalls).toHaveLength(1);
+		expect(f.log.indexOf('setScope')).toBeLessThan(f.log.indexOf('restart'));
 		expect(s.config.value.webAllowedHosts).toEqual(['a.com', 'es.wikipedia.org']);
 		expect(s.webHostDraft.value).toBe('');
 		expect(s.successMessage.value).toBe('guardado');
@@ -1439,7 +1477,7 @@ describe('useAssistantSettings: sitios web de Lince', () => {
 		f.log.length = 0;
 		await s.addWebHost('HTTPS://A.com/x');
 		expect(hosts(f)).toEqual(['a.com']);
-		expect(f.log).not.toContain('write');
+		expect(f.log).not.toContain('setScope');
 		expect(f.log).not.toContain('restart');
 	});
 
@@ -1451,11 +1489,11 @@ describe('useAssistantSettings: sitios web de Lince', () => {
 		s.webHostDraft.value = '   ';
 		await s.addWebHost();
 		await s.addWebHost('https://');
-		expect(f.log).not.toContain('write');
+		expect(f.log).not.toContain('setScope');
 		expect(f.log).not.toContain('restart');
 	});
 
-	test('quitar persiste la lista sin ese host y reinicia si corre', async () => {
+	test('quitar guarda el alcance por D-Bus sin ese host y reinicia si corre', async () => {
 		const f = fake({ assistant: { web_allowed_hosts: ['a.com', 'b.org'] } }, ACTIVE);
 		const s = useAssistantSettings(MESSAGES, f.deps);
 		await s.refresh();
@@ -1465,12 +1503,12 @@ describe('useAssistantSettings: sitios web de Lince', () => {
 		expect(f.log).toContain('restart');
 	});
 
-	test('quitar el último host borra la clave', async () => {
+	test('quitar el último host deja la lista vacía', async () => {
 		const f = fake({ assistant: { web_allowed_hosts: ['a.com'] } }, INACTIVE);
 		const s = useAssistantSettings(MESSAGES, f.deps);
 		await s.refresh();
 		await s.removeWebHost('a.com');
-		expect(hosts(f)).toBeUndefined();
+		expect(hosts(f)).toEqual([]);
 	});
 
 	test('si el reinicio falla, config se reconcilia con lo persistido y queda el error', async () => {
@@ -1485,6 +1523,202 @@ describe('useAssistantSettings: sitios web de Lince', () => {
 		expect(hosts(f)).toEqual(['b.org']);
 		expect(s.error.value).toContain('boom');
 		expect(s.config.value.webAllowedHosts).toEqual(['b.org']);
+	});
+});
+
+describe('useAssistantSettings: alcance fino por D-Bus', () => {
+	const SCOPED = {
+		assistant: { lince_files_roots: ['/vieja'], web_allowed_hosts: ['vieja.com'] },
+	};
+	const WITH_UNSUPPORTED: AssistantMessages = {
+		...MESSAGES,
+		errorScopeUnsupported: () => 'no disponible: actualizá vasak-assistant',
+	};
+	const withScope = (scope: Partial<AssistantScope>): Partial<AssistantDeps> => ({
+		getScope: async () => ({
+			shareMemory: false,
+			shareMail: false,
+			shareCalendar: false,
+			shareContacts: false,
+			shareFiles: false,
+			filesRoots: [],
+			webAllowedHosts: [],
+			...scope,
+		}),
+	});
+
+	test('el alcance leído del demonio pisa las listas de vasak.conf', async () => {
+		const f = fake(
+			SCOPED,
+			ACTIVE,
+			withScope({ filesRoots: ['/nueva'], webAllowedHosts: ['n.org'] })
+		);
+		const s = useAssistantSettings(MESSAGES, f.deps);
+		await s.refresh();
+		expect(s.config.value.filesRoots).toEqual(['/nueva']);
+		expect(s.config.value.webAllowedHosts).toEqual(['n.org']);
+	});
+
+	test('los cinco datos compartidos salen de lo que guarda el demonio', async () => {
+		const f = fake({}, ACTIVE, withScope({ shareMail: true, shareFiles: true }));
+		const s = useAssistantSettings(MESSAGES, f.deps);
+		await s.refresh();
+		expect(s.sharing.value).toEqual({
+			shareMemory: false,
+			shareMail: true,
+			shareCalendar: false,
+			shareContacts: false,
+			shareFiles: true,
+		});
+	});
+
+	test.each(['shareMemory', 'shareMail', 'shareCalendar', 'shareContacts', 'shareFiles'] as const)(
+		'encender %s llama a setScope con ese campo y conserva el resto del alcance',
+		async (key) => {
+			const f = fake(
+				{},
+				ACTIVE,
+				withScope({
+					filesRoots: ['/a'],
+					webAllowedHosts: ['a.com'],
+					shareContacts: key !== 'shareContacts',
+				})
+			);
+			const s = useAssistantSettings(MESSAGES, f.deps);
+			await s.refresh();
+			f.log.length = 0;
+			await s.saveSharing(key, true);
+			const expected = {
+				shareMemory: false,
+				shareMail: false,
+				shareCalendar: false,
+				shareContacts: key !== 'shareContacts',
+				shareFiles: false,
+				filesRoots: ['/a'],
+				webAllowedHosts: ['a.com'],
+				[key]: true,
+			};
+			expect(f.scopeCalls).toEqual([expected]);
+			expect(f.log).not.toContain('write');
+			expect(f.log).toContain('restart');
+		}
+	);
+
+	test('apagar un dato compartido también se guarda por setScope', async () => {
+		const f = fake({}, ACTIVE, withScope({ shareMail: true }));
+		const s = useAssistantSettings(MESSAGES, f.deps);
+		await s.refresh();
+		await s.saveSharing('shareMail', false);
+		expect(f.scopeCalls[0].shareMail).toBe(false);
+	});
+
+	test('sin leer el alcance (servicio apagado) los interruptores no guardan nada', async () => {
+		const f = fake({}, INACTIVE);
+		const s = useAssistantSettings(MESSAGES, f.deps);
+		await s.refresh();
+		expect(s.scope.value).toBeUndefined();
+		await s.saveSharing('shareMail', true);
+		expect(f.scopeCalls).toEqual([]);
+	});
+
+	test('agregar una carpeta conserva lo compartido y los sitios en el mismo setScope', async () => {
+		const f = fake({}, ACTIVE, {
+			...withScope({ shareMail: true, webAllowedHosts: ['a.com'] }),
+			pickFolder: async () => '/b',
+		});
+		const s = useAssistantSettings(MESSAGES, f.deps);
+		await s.refresh();
+		await s.addFilesRoot();
+		expect(f.scopeCalls).toEqual([
+			{
+				shareMemory: false,
+				shareMail: true,
+				shareCalendar: false,
+				shareContacts: false,
+				shareFiles: false,
+				filesRoots: ['/b'],
+				webAllowedHosts: ['a.com'],
+			},
+		]);
+		expect(f.log).not.toContain('write');
+	});
+
+	test('un rechazo del demonio queda como error y no cae a vasak.conf', async () => {
+		const f = fake({}, ACTIVE, {
+			setScope: async () => {
+				throw new Error('ruta inválida');
+			},
+			pickFolder: async () => '/b',
+		});
+		const s = useAssistantSettings(MESSAGES, f.deps);
+		await s.refresh();
+		await s.addFilesRoot();
+		expect(s.error.value).toContain('ruta inválida');
+		expect(f.log).not.toContain('write');
+	});
+
+	describe('con un demonio viejo (sin GetScope ni SetScope)', () => {
+		test('getScope nulo deja el estado en modo viejo y las listas de vasak.conf', async () => {
+			const f = fake(SCOPED, ACTIVE, OLD_DAEMON);
+			const s = useAssistantSettings(MESSAGES, f.deps);
+			await s.refresh();
+			expect(s.scope.value).toBeNull();
+			expect(s.sharing.value).toEqual({
+				shareMemory: false,
+				shareMail: false,
+				shareCalendar: false,
+				shareContacts: false,
+				shareFiles: false,
+			});
+			expect(s.config.value.filesRoots).toEqual(['/vieja']);
+			expect(s.config.value.webAllowedHosts).toEqual(['vieja.com']);
+		});
+
+		test('si getScope falla queda sin leer, no en modo viejo', async () => {
+			const f = fake({}, ACTIVE, {
+				getScope: async () => {
+					throw new Error('bus caído');
+				},
+			});
+			const s = useAssistantSettings(MESSAGES, f.deps);
+			await s.refresh();
+			expect(s.scope.value).toBeUndefined();
+		});
+
+		test('agregar una carpeta cae a vasak.conf y reinicia', async () => {
+			const f = fake(SCOPED, ACTIVE, { ...OLD_DAEMON, pickFolder: async () => '/b' });
+			const s = useAssistantSettings(MESSAGES, f.deps);
+			await s.refresh();
+			f.log.length = 0;
+			await s.addFilesRoot();
+			const section = f.file().assistant as Record<string, unknown>;
+			expect(section.lince_files_roots).toEqual(['/vieja', '/b']);
+			expect(f.log.indexOf('write')).toBeLessThan(f.log.indexOf('restart'));
+			expect(s.successMessage.value).toBe('guardado');
+		});
+
+		test('agregar un sitio cae a vasak.conf, normalizado y sin duplicar', async () => {
+			const f = fake(SCOPED, ACTIVE, OLD_DAEMON);
+			const s = useAssistantSettings(MESSAGES, f.deps);
+			await s.refresh();
+			await s.addWebHost('HTTPS://Es.Wikipedia.org/x');
+			await s.addWebHost('https://VIEJA.com');
+			const section = f.file().assistant as Record<string, unknown>;
+			expect(section.web_allowed_hosts).toEqual(['vieja.com', 'es.wikipedia.org']);
+		});
+
+		test('los datos compartidos avisan «no disponible» y no escriben nada', async () => {
+			const f = fake(SCOPED, ACTIVE, OLD_DAEMON);
+			const s = useAssistantSettings(WITH_UNSUPPORTED, f.deps);
+			await s.refresh();
+			// En modo viejo el estado es `null`: los interruptores se deshabilitan en la vista,
+			// pero la función no debe escribir aunque se la llame igual.
+			f.log.length = 0;
+			await s.saveSharing('shareMail', true);
+			expect(s.error.value).toContain('no disponible: actualizá vasak-assistant');
+			expect(f.log).not.toContain('write');
+			expect(s.sharing.value.shareMail).toBe(false);
+		});
 	});
 });
 

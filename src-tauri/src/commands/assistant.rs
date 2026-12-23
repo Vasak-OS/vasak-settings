@@ -1851,6 +1851,83 @@ mod tests {
         );
     }
 
+    // ── Alcance fino (SetScope / GetScope) ────────────────────────────────────
+
+    #[test]
+    fn el_error_de_guardar_el_alcance_es_una_frase_fija_por_nombre() {
+        let nombre = |kind: &str| format!("{ERROR_PREFIX}{kind}");
+        assert_eq!(
+            describe_set_scope_error(&nombre("InvalidArgs")),
+            "El asistente rechazó el alcance: revisá las carpetas y los sitios."
+        );
+        assert_eq!(
+            describe_set_scope_error(&nombre("Unavailable")),
+            "El asistente no puede guardar el alcance ahora."
+        );
+        assert_eq!(
+            describe_set_scope_error(&nombre(ASSISTANT_ACCESS_DENIED)),
+            "El asistente no le permite esta operación a esta aplicación."
+        );
+        assert_eq!(
+            describe_set_scope_error(&nombre("Otro")),
+            "El asistente no pudo guardar el alcance."
+        );
+        // Fuera del espacio de nombres del asistente cae al mensaje general.
+        assert_eq!(
+            describe_set_scope_error("org.freedesktop.DBus.Error.NameHasNoOwner"),
+            "El asistente no está en ejecución."
+        );
+    }
+
+    #[test]
+    fn el_metodo_scope_desconocido_se_reconoce_como_demonio_viejo() {
+        let mensaje = zbus5::message::Message::method_call("/", "SetScope")
+            .unwrap()
+            .build(&())
+            .unwrap();
+        let desconocido = zbus5::Error::MethodError(
+            UNKNOWN_METHOD.try_into().unwrap(),
+            Some("no existe".into()),
+            mensaje.clone(),
+        );
+        assert!(is_unknown_method(&desconocido));
+        // Un rechazo de argumentos NO es un demonio viejo: no debe caer a vasak.conf.
+        let rechazo = zbus5::Error::MethodError(
+            format!("{ERROR_PREFIX}InvalidArgs").try_into().unwrap(),
+            None,
+            mensaje,
+        );
+        assert!(!is_unknown_method(&rechazo));
+    }
+
+    #[test]
+    fn el_alcance_viaja_a_la_ventana_en_camel_case_y_vuelve_igual() {
+        let alcance = AssistantScope {
+            share_memory: true,
+            share_mail: false,
+            share_calendar: true,
+            share_contacts: false,
+            share_files: true,
+            files_roots: vec!["/a".into()],
+            web_allowed_hosts: vec!["a.com".into()],
+        };
+        let json = serde_json::to_value(&alcance).unwrap();
+        assert_eq!(
+            json,
+            serde_json::json!({
+                "shareMemory": true,
+                "shareMail": false,
+                "shareCalendar": true,
+                "shareContacts": false,
+                "shareFiles": true,
+                "filesRoots": ["/a"],
+                "webAllowedHosts": ["a.com"],
+            })
+        );
+        let de_vuelta: AssistantScope = serde_json::from_value(json).unwrap();
+        assert_eq!(de_vuelta, alcance);
+    }
+
     #[test]
     fn el_metodo_desconocido_se_reconoce_para_caer_en_el_aviso_de_actualizar() {
         let mensaje = zbus5::message::Message::method_call("/", "SetProvider")
