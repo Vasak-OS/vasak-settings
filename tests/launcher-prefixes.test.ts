@@ -22,6 +22,7 @@ const custom: LauncherPrefixes = {
 	shell: '$',
 	web: '/',
 	emoji: ';',
+	kill: 'k',
 	apps: 'x',
 	files: 'y',
 	windows: 'z',
@@ -42,6 +43,7 @@ describe('readLauncherPrefixes', () => {
 			shell: '>',
 			web: '?',
 			emoji: ':',
+			kill: '!',
 			apps: 'a',
 			files: 'f',
 			windows: 'w',
@@ -94,7 +96,7 @@ describe('readLauncherPrefixes', () => {
 });
 
 describe('writeLauncherPrefixes', () => {
-	test('escribe las seis claves bajo launcher.prefixes', () => {
+	test('escribe las siete claves bajo launcher.prefixes', () => {
 		const config: Record<string, unknown> = {};
 		writeLauncherPrefixes(config, custom);
 		expect((config.launcher as { prefixes: unknown }).prefixes).toEqual(custom);
@@ -123,6 +125,47 @@ describe('writeLauncherPrefixes', () => {
 		expect(config.menu).toBe(menu);
 		expect(style).toEqual({ radius: 4 });
 		expect(menu).toEqual({ variant: 'x' });
+	});
+});
+
+describe('el prefijo de procesos y puertos (kill)', () => {
+	test('la lista de claves lo incluye y el de fábrica es `!`', () => {
+		expect(LAUNCHER_PREFIX_KEYS).toContain('kill');
+		expect(DEFAULT_LAUNCHER_PREFIXES.kill).toBe('!');
+	});
+
+	test('read lee launcher.prefixes.kill y no toca las demás', () => {
+		const result = readLauncherPrefixes({ launcher: { prefixes: { kill: 'k' } } });
+		expect(result.kill).toBe('k');
+		expect(result).toEqual({ ...DEFAULT_LAUNCHER_PREFIXES, kill: 'k' });
+	});
+
+	test('si kill falta, está vacío o no es cadena cae a `!`', () => {
+		expect(readLauncherPrefixes({ launcher: { prefixes: { shell: '$' } } }).kill).toBe('!');
+		expect(readLauncherPrefixes({ launcher: { prefixes: { kill: '' } } }).kill).toBe('!');
+		expect(readLauncherPrefixes({ launcher: { prefixes: { kill: ' ' } } }).kill).toBe('!');
+		expect(readLauncherPrefixes({ launcher: { prefixes: { kill: 7 } } }).kill).toBe('!');
+	});
+
+	test('un valor de varios caracteres se queda con el primero', () => {
+		expect(readLauncherPrefixes({ launcher: { prefixes: { kill: 'kx' } } }).kill).toBe('k');
+	});
+
+	test('write persiste kill bajo launcher.prefixes y conserva el resto', () => {
+		const config: Record<string, unknown> = {
+			launcher: { otra: 1, prefixes: { extra: '#' } },
+		};
+		writeLauncherPrefixes(config, { ...DEFAULT_LAUNCHER_PREFIXES, kill: 'k' });
+		const launcher = config.launcher as { otra: number; prefixes: Record<string, string> };
+		expect(launcher.prefixes.kill).toBe('k');
+		expect(launcher.prefixes.extra).toBe('#');
+		expect(launcher.otra).toBe(1);
+	});
+
+	test('ida y vuelta de kill', () => {
+		const config: Record<string, unknown> = {};
+		writeLauncherPrefixes(config, { ...DEFAULT_LAUNCHER_PREFIXES, kill: '✶' });
+		expect(readLauncherPrefixes(config).kill).toBe('✶');
 	});
 });
 

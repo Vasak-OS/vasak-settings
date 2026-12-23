@@ -11,7 +11,15 @@ import type { LauncherSnippets as Model } from '../src/utils/config-values';
 import LauncherView from '../src/views/LauncherView.vue';
 import { type FakeBackend, fakeBackend, textsOf } from './screen-time-backend';
 
-const PREFIXES = { shell: '$', web: '/', emoji: ';', apps: 'x', files: 'y', windows: 'z' };
+const PREFIXES = {
+	shell: '$',
+	web: '/',
+	emoji: ';',
+	kill: 'k',
+	apps: 'x',
+	files: 'y',
+	windows: 'z',
+};
 
 const lastModel = (wrapper: VueWrapper) => {
 	const events = wrapper.emitted('update:modelValue') ?? [];
