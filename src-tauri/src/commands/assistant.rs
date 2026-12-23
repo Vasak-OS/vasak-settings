@@ -74,9 +74,10 @@ pub struct AssistantProvider {
     pub auth_method: String,
 }
 
-/// El alcance fino del asistente tal cual lo guarda el demonio (`provider.json`):
-/// qué datos comparte con un proveedor remoto, y las carpetas y sitios que puede
-/// leer. Mismo orden que la firma D-Bus `bbbbbasas`.
+/// El alcance fino del asistente tal cual lo guarda el demonio (`scope.json`):
+/// qué datos comparte con un proveedor remoto, las carpetas y sitios que puede
+/// leer, y el alcance de los logs (si lee el journal del sistema y qué unidades).
+/// Mismo orden que la firma D-Bus `bbbbbbbasasas`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AssistantScope {
@@ -85,8 +86,16 @@ pub struct AssistantScope {
     pub share_calendar: bool,
     pub share_contacts: bool,
     pub share_files: bool,
+    /// Si los logs se envían a un proveedor remoto (`share_logs_with_remote`).
+    pub share_logs: bool,
+    /// Si Lince puede leer el journal del sistema (`logs_allow_system`); más
+    /// sensible que el de usuario.
+    pub logs_allow_system: bool,
     pub files_roots: Vec<String>,
     pub web_allowed_hosts: Vec<String>,
+    /// Las unidades a las que se acota la consulta de logs; vacío = journal de
+    /// usuario completo.
+    pub logs_allowed_units: Vec<String>,
 }
 
 /// Cómo está la unidad de usuario del asistente.
@@ -987,7 +996,69 @@ pub async fn get_assistant_provider() -> Result<Option<AssistantProvider>, Strin
     }
 }
 
-/// Guarda el alcance fino por D-Bus (`SetScope`, firma `bbbbbasas`). Devuelve
+/// El cuerpo de `SetScope` y la respuesta de `GetScope`, en el orden del contrato
+/// D-Bus del demonio (firma `bbbbbbbasasas`): siete booleanos y tres listas.
+type ScopeTuple = (
+    bool,
+    bool,
+    bool,
+    bool,
+    bool,
+    bool,
+    bool,
+    Vec<String>,
+    Vec<String>,
+    Vec<String>,
+);
+
+/// Un [`AssistantScope`] como la tupla de `SetScope`, en el orden del contrato.
+/// Pura y testeable (a diferencia de [`set_assistant_scope`], que necesita el bus):
+/// ancla el orden exacto en que cada campo entra en la tupla.
+fn scope_body(scope: AssistantScope) -> ScopeTuple {
+    (
+        scope.share_memory,
+        scope.share_mail,
+        scope.share_calendar,
+        scope.share_contacts,
+        scope.share_files,
+        scope.share_logs,
+        scope.logs_allow_system,
+        scope.files_roots,
+        scope.web_allowed_hosts,
+        scope.logs_allowed_units,
+    )
+}
+
+/// La respuesta de `GetScope` como [`AssistantScope`], en el orden del contrato.
+/// Espejo puro de [`scope_body`]: ancla a qué campo va cada posición de la tupla.
+fn scope_from_reply(reply: ScopeTuple) -> AssistantScope {
+    let (
+        share_memory,
+        share_mail,
+        share_calendar,
+        share_contacts,
+        share_files,
+        share_logs,
+        logs_allow_system,
+        files_roots,
+        web_allowed_hosts,
+        logs_allowed_units,
+    ) = reply;
+    AssistantScope {
+        share_memory,
+        share_mail,
+        share_calendar,
+        share_contacts,
+        share_files,
+        share_logs,
+        logs_allow_system,
+        files_roots,
+        web_allowed_hosts,
+        logs_allowed_units,
+    }
+}
+
+/// Guarda el alcance fino por D-Bus (`SetScope`, firma `bbbbbbbasasas`). Devuelve
 /// `true` si el demonio lo guardó y `false` si es viejo y no tiene el método
 /// (`UnknownMethod`): ahí la ventana cae a escribir `vasak.conf`, como antes. El
 /// método es nuevo, así que se detecta por [`is_unknown_method`] y no por
@@ -995,15 +1066,7 @@ pub async fn get_assistant_provider() -> Result<Option<AssistantProvider>, Strin
 /// traga: se devuelve como error.
 #[tauri::command]
 pub async fn set_assistant_scope(scope: AssistantScope) -> Result<bool, String> {
-    let body = (
-        scope.share_memory,
-        scope.share_mail,
-        scope.share_calendar,
-        scope.share_contacts,
-        scope.share_files,
-        scope.files_roots,
-        scope.web_allowed_hosts,
-    );
+    let body = scope_body(scope);
     match assistant_call::<_, ()>("SetScope", None, &body).await? {
         Ok(()) => Ok(true),
         Err(e) if is_unknown_method(&e) => Ok(false),
@@ -1018,25 +1081,8 @@ pub async fn set_assistant_scope(scope: AssistantScope) -> Result<bool, String> 
 /// tiene `GetScope` (la ventana lee entonces `vasak.conf`).
 #[tauri::command]
 pub async fn get_assistant_scope() -> Result<Option<AssistantScope>, String> {
-    type Reply = (bool, bool, bool, bool, bool, Vec<String>, Vec<String>);
-    match assistant_call::<_, Reply>("GetScope", None, &()).await? {
-        Ok((
-            share_memory,
-            share_mail,
-            share_calendar,
-            share_contacts,
-            share_files,
-            files_roots,
-            web_allowed_hosts,
-        )) => Ok(Some(AssistantScope {
-            share_memory,
-            share_mail,
-            share_calendar,
-            share_contacts,
-            share_files,
-            files_roots,
-            web_allowed_hosts,
-        })),
+    match assistant_call::<_, ScopeTuple>("GetScope", None, &()).await? {
+        Ok(reply) => Ok(Some(scope_from_reply(reply))),
         Err(e) if is_unknown_method(&e) => Ok(None),
         Err(e) => Err(describe(&e)),
     }
@@ -1908,8 +1954,11 @@ mod tests {
             share_calendar: true,
             share_contacts: false,
             share_files: true,
+            share_logs: true,
+            logs_allow_system: true,
             files_roots: vec!["/a".into()],
             web_allowed_hosts: vec!["a.com".into()],
+            logs_allowed_units: vec!["foo.service".into(), "user@1000.service".into()],
         };
         let json = serde_json::to_value(&alcance).unwrap();
         assert_eq!(
@@ -1920,12 +1969,166 @@ mod tests {
                 "shareCalendar": true,
                 "shareContacts": false,
                 "shareFiles": true,
+                "shareLogs": true,
+                "logsAllowSystem": true,
                 "filesRoots": ["/a"],
                 "webAllowedHosts": ["a.com"],
+                "logsAllowedUnits": ["foo.service", "user@1000.service"],
             })
         );
         let de_vuelta: AssistantScope = serde_json::from_value(json).unwrap();
         assert_eq!(de_vuelta, alcance);
+    }
+
+    #[test]
+    fn los_campos_de_logs_del_alcance_se_leen_de_la_ventana_por_su_nombre() {
+        // Valores distintos por posición: cada campo nuevo cae en el suyo y no en
+        // el vecino (`share_logs` / `logs_allow_system` son dos bools seguidos).
+        let alcance: AssistantScope = serde_json::from_value(serde_json::json!({
+            "shareMemory": false,
+            "shareMail": false,
+            "shareCalendar": false,
+            "shareContacts": false,
+            "shareFiles": false,
+            "shareLogs": true,
+            "logsAllowSystem": false,
+            "filesRoots": [],
+            "webAllowedHosts": [],
+            "logsAllowedUnits": ["x.service"],
+        }))
+        .unwrap();
+        assert!(alcance.share_logs);
+        assert!(!alcance.logs_allow_system);
+        assert_eq!(alcance.logs_allowed_units, vec!["x.service".to_string()]);
+    }
+
+    /// El cuerpo de `SetScope` y la respuesta de `GetScope`, en el orden del
+    /// contrato D-Bus del demonio: siete booleanos y tres listas.
+    type CuerpoAlcance = (
+        bool,
+        bool,
+        bool,
+        bool,
+        bool,
+        bool,
+        bool,
+        Vec<String>,
+        Vec<String>,
+        Vec<String>,
+    );
+
+    #[test]
+    fn la_firma_del_alcance_es_la_del_demonio_con_los_campos_de_logs() {
+        assert_eq!(
+            <CuerpoAlcance as Type>::SIGNATURE.to_string(),
+            "(bbbbbbbasasas)"
+        );
+    }
+
+    #[test]
+    fn el_alcance_con_logs_viaja_en_el_orden_del_contrato_y_vuelve_igual() {
+        // Un valor distinto por posición: si `share_logs` y `logs_allow_system`
+        // (o las tres listas) se cruzaran, el decodificado no daría lo mismo.
+        let cuerpo: CuerpoAlcance = (
+            true,
+            false,
+            true,
+            false,
+            true,
+            true,
+            false,
+            vec!["/raiz".into()],
+            vec!["sitio.com".into()],
+            vec!["unidad.service".into()],
+        );
+        let mensaje = zbus5::message::Message::method_call("/", "SetScope")
+            .unwrap()
+            .build(&cuerpo)
+            .unwrap();
+        // Los argumentos del método son los campos de la tupla: la firma D-Bus del
+        // mensaje es la del contrato, sin el paréntesis del `struct` de Rust.
+        let firma = mensaje.body().signature().to_string();
+        assert_eq!(
+            firma.trim_matches(|c| c == '(' || c == ')'),
+            "bbbbbbbasasas"
+        );
+        let (_, _, _, _, files, logs, sistema, raices, sitios, unidades): CuerpoAlcance =
+            mensaje.body().deserialize().unwrap();
+        assert!(files && logs && !sistema);
+        assert_eq!(raices, vec!["/raiz".to_string()]);
+        assert_eq!(sitios, vec!["sitio.com".to_string()]);
+        assert_eq!(unidades, vec!["unidad.service".to_string()]);
+    }
+
+    fn alcance_por_posicion() -> AssistantScope {
+        AssistantScope {
+            share_memory: true,
+            share_mail: false,
+            share_calendar: true,
+            share_contacts: false,
+            share_files: true,
+            share_logs: false,
+            logs_allow_system: true,
+            files_roots: vec!["/r".into()],
+            web_allowed_hosts: vec!["h.com".into()],
+            logs_allowed_units: vec!["u.service".into()],
+        }
+    }
+
+    #[test]
+    fn el_cuerpo_de_setscope_pone_cada_campo_en_su_posicion() {
+        let cuerpo = super::scope_body(alcance_por_posicion());
+        assert!(cuerpo.0, "share_memory");
+        assert!(!cuerpo.1, "share_mail");
+        assert!(cuerpo.2, "share_calendar");
+        assert!(!cuerpo.3, "share_contacts");
+        assert!(cuerpo.4, "share_files");
+        assert!(!cuerpo.5, "share_logs");
+        assert!(cuerpo.6, "logs_allow_system");
+        assert_eq!(cuerpo.7, vec!["/r".to_string()], "files_roots");
+        assert_eq!(cuerpo.8, vec!["h.com".to_string()], "web_allowed_hosts");
+        assert_eq!(
+            cuerpo.9,
+            vec!["u.service".to_string()],
+            "logs_allowed_units"
+        );
+    }
+
+    #[test]
+    fn la_respuesta_de_getscope_pone_cada_posicion_en_su_campo() {
+        let reply: super::ScopeTuple = (
+            true,
+            false,
+            true,
+            false,
+            true,
+            false,
+            true,
+            vec!["/r".into()],
+            vec!["h.com".into()],
+            vec!["u.service".into()],
+        );
+        assert_eq!(super::scope_from_reply(reply), alcance_por_posicion());
+    }
+
+    #[test]
+    fn el_alcance_vuelve_igual_tras_ir_y_volver_por_la_tupla() {
+        let alcance = AssistantScope {
+            share_memory: false,
+            share_mail: true,
+            share_calendar: false,
+            share_contacts: true,
+            share_files: false,
+            share_logs: true,
+            logs_allow_system: false,
+            files_roots: vec!["/x".into(), "/y".into()],
+            web_allowed_hosts: vec![],
+            logs_allowed_units: vec!["a.service".into(), "b@1.service".into()],
+        };
+        assert_eq!(
+            super::scope_from_reply(super::scope_body(alcance.clone())),
+            alcance
+        );
     }
 
     #[test]

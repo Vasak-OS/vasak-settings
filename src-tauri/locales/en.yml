@@ -315,6 +315,9 @@ views:
         shareFiles:
           label: Files
           hint: The contents of the folders it can read.
+        shareLogs:
+          label: Logs
+          hint: The contents of the logs it can read; they may carry personal data.
     files:
       title: Folders it can read
       description: >-
@@ -334,6 +337,27 @@ views:
       placeholder: example.org
       add: Add site
       remove: Remove
+    logs:
+      title: Logs it can read
+      description: >-
+        Lince can read the logs to help you diagnose problems. Logs carry personal
+        data; the system log is more sensitive than yours. Changing it restarts the
+        assistant.
+      system:
+        label: Read the system log
+        hint: >-
+          Besides yours, the system journal (services and boot). It is more
+          sensitive: it can expose activity from the whole computer. Off by default.
+      units:
+        title: Units it can query
+        description: >-
+          Narrow the logs to these services (for example, NetworkManager.service).
+          With none, Lince sees your whole user journal.
+        empty: You have not added any unit yet.
+        label: Unit
+        placeholder: example.service
+        add: Add unit
+        remove: Remove
     memory:
       title: Memory
       label: Remember between conversations

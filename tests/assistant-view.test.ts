@@ -43,6 +43,9 @@ const scopeFrom = (saved: Record<string, unknown>): AssistantScope => ({
 	shareCalendar: false,
 	shareContacts: false,
 	shareFiles: false,
+	shareLogs: false,
+	logsAllowSystem: false,
+	logsAllowedUnits: [],
 	filesRoots: Array.isArray(saved.lince_files_roots) ? (saved.lince_files_roots as string[]) : [],
 	webAllowedHosts: Array.isArray(saved.web_allowed_hosts)
 		? (saved.web_allowed_hosts as string[])
@@ -162,8 +165,8 @@ describe('la pantalla del asistente', () => {
 	test('el consentimiento: las cinco filas se pueden tocar', async () => {
 		const wrapper = await mountView({});
 		const switches = wrapper.findAll('[role="switch"]');
-		// Servicio + cinco dominios + cinco datos compartidos + memoria.
-		expect(switches).toHaveLength(12);
+		// Servicio + cinco dominios + seis datos compartidos + logs del sistema + memoria.
+		expect(switches).toHaveLength(14);
 		for (const row of switches.slice(1, 6)) {
 			expect(row.attributes('disabled')).toBeUndefined();
 		}
@@ -542,27 +545,32 @@ describe('los sitios web que puede leer Lince en la pantalla', () => {
 });
 
 describe('«Compartir con el proveedor remoto» en la pantalla', () => {
-	// Servicio (0) + cinco dominios (1-5) + cinco datos compartidos (6-10) + memoria (11).
-	const sharingSwitches = (wrapper: VueWrapper) => wrapper.findAll('[role="switch"]').slice(6, 11);
+	// Servicio (0) + cinco dominios (1-5) + seis datos compartidos (6-11) + logs del
+	// sistema (12) + memoria (13).
+	const sharingSwitches = (wrapper: VueWrapper) => wrapper.findAll('[role="switch"]').slice(6, 12);
 	const SCOPE: AssistantScope = {
 		shareMemory: false,
 		shareMail: true,
 		shareCalendar: false,
 		shareContacts: false,
 		shareFiles: false,
+		shareLogs: false,
+		logsAllowSystem: false,
+		logsAllowedUnits: [],
 		filesRoots: ['/a'],
 		webAllowedHosts: ['a.com'],
 	};
 	const unsupportedShown = (wrapper: VueWrapper) =>
 		textsOf('views.assistant.sharing.unsupported').some((text) => wrapper.text().includes(text));
 
-	test('muestra los cinco interruptores con lo que guarda el demonio', async () => {
+	test('muestra los seis interruptores con lo que guarda el demonio', async () => {
 		const wrapper = await mountView({ scope: SCOPE });
 		const switches = sharingSwitches(wrapper);
-		expect(switches).toHaveLength(5);
+		expect(switches).toHaveLength(6);
 		expect(switches.map((sw) => sw.attributes('aria-checked'))).toEqual([
 			'false',
 			'true',
+			'false',
 			'false',
 			'false',
 			'false',
@@ -577,6 +585,16 @@ describe('«Compartir con el proveedor remoto» en la pantalla', () => {
 		await flushPromises();
 		expect(scopeState).toEqual({ ...SCOPE, shareFiles: true });
 		expect(backend.commands()).toContain('set_assistant_scope');
+		expect(backend.writes()).toEqual([]);
+	});
+
+	test('el interruptor de logs figura en «Compartir» y se enciende con lo guardado', async () => {
+		const wrapper = await mountView({ scope: { ...SCOPE, shareLogs: true } });
+		const switches = sharingSwitches(wrapper);
+		expect(switches[5].attributes('aria-checked')).toBe('true');
+		await switches[5].trigger('click');
+		await flushPromises();
+		expect(scopeState).toEqual({ ...SCOPE, shareLogs: false });
 		expect(backend.writes()).toEqual([]);
 	});
 
@@ -604,7 +622,7 @@ describe('«Compartir con el proveedor remoto» en la pantalla', () => {
 });
 
 describe('la memoria del asistente en la pantalla', () => {
-	const memorySwitch = (wrapper: VueWrapper) => wrapper.findAll('[role="switch"]')[11];
+	const memorySwitch = (wrapper: VueWrapper) => wrapper.findAll('[role="switch"]')[13];
 	const shown = (wrapper: VueWrapper, key: string) =>
 		textsOf(key).some((text) => wrapper.text().includes(text));
 	const clearCalls = () => backend.commands().filter((c) => c === 'clear_assistant_memory');
@@ -797,5 +815,65 @@ describe('la pantalla del asistente: tarjetas de proveedor', () => {
 		const options = JSON.stringify(control?.props('options') ?? null);
 		expect(options).toContain('OpenAI');
 		expect(options).not.toContain('Anthropic');
+	});
+});
+
+describe('los logs que puede leer Lince en la pantalla', () => {
+	const SCOPE: AssistantScope = {
+		shareMemory: false,
+		shareMail: false,
+		shareCalendar: false,
+		shareContacts: false,
+		shareFiles: false,
+		shareLogs: false,
+		logsAllowSystem: false,
+		logsAllowedUnits: ['a.service'],
+		filesRoots: [],
+		webAllowedHosts: [],
+	};
+	const systemSwitch = (wrapper: VueWrapper) => wrapper.findAll('[role="switch"]')[12];
+	const buttonNamed = (wrapper: VueWrapper, key: string) =>
+		wrapper.findAll('button').filter((b) => textsOf(key).includes(b.text().trim()));
+
+	test('muestra el interruptor del journal del sistema apagado y la unidad guardada', async () => {
+		const wrapper = await mountView({ scope: SCOPE });
+		expect(systemSwitch(wrapper).attributes('aria-checked')).toBe('false');
+		expect(systemSwitch(wrapper).attributes('disabled')).toBeUndefined();
+		expect(wrapper.text()).toContain('a.service');
+	});
+
+	test('encender el journal del sistema guarda el alcance por D-Bus sin tocar vasak.conf', async () => {
+		const wrapper = await mountView({ scope: SCOPE });
+		await systemSwitch(wrapper).trigger('click');
+		await flushPromises();
+		expect(scopeState).toEqual({ ...SCOPE, logsAllowSystem: true });
+		expect(backend.writes()).toEqual([]);
+	});
+
+	test('escribir una unidad y pulsar «Agregar» la suma a la lista del alcance', async () => {
+		const wrapper = await mountView({ scope: SCOPE });
+		const input = wrapper.findAll('input').find((i) => {
+			const ph = i.attributes('placeholder') ?? '';
+			return textsOf('views.assistant.logs.units.placeholder').includes(ph);
+		});
+		expect(input).toBeDefined();
+		await input?.setValue('user@1000.service');
+		await buttonNamed(wrapper, 'views.assistant.logs.units.add')[0].trigger('click');
+		await flushPromises();
+		expect(scopeState?.logsAllowedUnits).toEqual(['a.service', 'user@1000.service']);
+	});
+
+	test('«Quitar» saca la unidad del alcance', async () => {
+		const wrapper = await mountView({ scope: SCOPE });
+		await buttonNamed(wrapper, 'views.assistant.logs.units.remove')[0].trigger('click');
+		await flushPromises();
+		expect(scopeState?.logsAllowedUnits).toEqual([]);
+	});
+
+	test('con un demonio viejo el interruptor y el editor quedan deshabilitados', async () => {
+		const wrapper = await mountView({ scope: null });
+		expect(systemSwitch(wrapper).attributes('disabled')).toBeDefined();
+		const quitar = buttonNamed(wrapper, 'views.assistant.logs.units.add');
+		expect(quitar.every((b) => b.attributes('disabled') !== undefined)).toBe(true);
 	});
 });

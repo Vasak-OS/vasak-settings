@@ -46,6 +46,7 @@ import {
 	canSaveKey as keyAllowed,
 	type ModelDraft,
 	normalizeAssistantName,
+	normalizeLogUnit,
 	normalizeWebHost,
 	readAssistantConfig,
 	validateModelDraft,
@@ -148,9 +149,9 @@ export interface AssistantMessages {
 	errorScopeUnsupported?: () => string;
 }
 
-/** Lo que se comparte con el proveedor remoto: los cinco `share_*` del alcance. */
+/** Lo que se comparte con el proveedor remoto: los seis `share_*` del alcance. */
 export type SharingKey =
-	'shareMemory' | 'shareMail' | 'shareCalendar' | 'shareContacts' | 'shareFiles';
+	'shareMemory' | 'shareMail' | 'shareCalendar' | 'shareContacts' | 'shareFiles' | 'shareLogs';
 export type Sharing = Record<SharingKey, boolean>;
 
 const NO_SHARING: Sharing = {
@@ -159,6 +160,7 @@ const NO_SHARING: Sharing = {
 	shareCalendar: false,
 	shareContacts: false,
 	shareFiles: false,
+	shareLogs: false,
 };
 
 export interface AssistantSettings {
@@ -191,6 +193,8 @@ export interface AssistantSettings {
 	keyDraft: Ref<string>;
 	/** Lo que se escribe en el campo de «Sitios que puede leer». */
 	webHostDraft: Ref<string>;
+	/** Lo que se escribe en el campo de «Unidades» de los logs. */
+	logUnitDraft: Ref<string>;
 	/** Claves i18n de lo que está mal en el borrador del modelo. */
 	modelErrors: Ref<string[]>;
 	busy: Ref<boolean>;
@@ -233,6 +237,16 @@ export interface AssistantSettings {
 	addWebHost: (host?: string) => Promise<void>;
 	/** Saca un host del alcance web de Lince. */
 	removeWebHost: (host: string) => Promise<void>;
+	/** Si Lince puede leer el journal del sistema (`logs_allow_system`); apagado por omisión. */
+	logsAllowSystem: Ref<boolean>;
+	/** Cambia `logs_allow_system` y guarda el alcance. */
+	saveLogsAllowSystem: (value: boolean) => Promise<void>;
+	/** Las unidades a las que se acota la consulta de logs; vacío = journal de usuario completo. */
+	logsAllowedUnits: Ref<string[]>;
+	/** Agrega la unidad de `logUnitDraft` (normalizada) al alcance de los logs. */
+	addLogUnit: (unit?: string) => Promise<void>;
+	/** Saca una unidad del alcance de los logs. */
+	removeLogUnit: (unit: string) => Promise<void>;
 	/** Lo que se comparte con el proveedor remoto, como lo guarda el demonio (todo apagado si no se leyó). */
 	sharing: Ref<Sharing>;
 	/** `null`: el demonio es viejo y no guarda el alcance; `undefined`: no se leyó. */
@@ -291,11 +305,16 @@ export function useAssistantSettings(
 	const confirmingClear = ref(false);
 	const scope = ref<AssistantScope | null | undefined>(undefined);
 	const sharing = ref<Sharing>({ ...NO_SHARING });
+	// El alcance de los logs no está en `vasak.conf` (un demonio viejo no tiene la
+	// habilidad): vive sólo acá, leído del demonio por `GetScope`.
+	const logsAllowSystem = ref(false);
+	const logsAllowedUnits = ref<string[]>([]);
 	const config = ref<AssistantConfig>(readAssistantConfig(null));
 	const nameDraft = ref(config.value.name);
 	const draft = ref<ModelDraft>(draftOf(config.value));
 	const keyDraft = ref('');
 	const webHostDraft = ref('');
+	const logUnitDraft = ref('');
 	const modelErrors = ref<string[]>([]);
 	const busy = ref(false);
 	const error = ref('');
@@ -382,6 +401,8 @@ export function useAssistantSettings(
 		const stored = scope.value;
 		if (!stored) {
 			sharing.value = { ...NO_SHARING };
+			logsAllowSystem.value = false;
+			logsAllowedUnits.value = [];
 			return;
 		}
 		sharing.value = {
@@ -390,7 +411,10 @@ export function useAssistantSettings(
 			shareCalendar: stored.shareCalendar,
 			shareContacts: stored.shareContacts,
 			shareFiles: stored.shareFiles,
+			shareLogs: stored.shareLogs,
 		};
+		logsAllowSystem.value = stored.logsAllowSystem;
+		logsAllowedUnits.value = [...stored.logsAllowedUnits];
 		config.value = {
 			...config.value,
 			filesRoots: [...stored.filesRoots],
@@ -683,8 +707,10 @@ export function useAssistantSettings(
 	/** El alcance completo con el cambio aplicado; lo que no viene sale de lo leído. */
 	const nextScope = (patch: Partial<AssistantScope>): AssistantScope => ({
 		...sharing.value,
+		logsAllowSystem: logsAllowSystem.value,
 		filesRoots: [...config.value.filesRoots],
 		webAllowedHosts: [...config.value.webAllowedHosts],
+		logsAllowedUnits: [...logsAllowedUnits.value],
 		...patch,
 	});
 
@@ -752,6 +778,26 @@ export function useAssistantSettings(
 
 	const removeWebHost = (host: string) =>
 		saveWebHosts(config.value.webAllowedHosts.filter((h) => h !== host));
+
+	// El alcance de los logs sólo existe en el demonio nuevo (`scope.json`), no en
+	// `vasak.conf`: por eso se gatea con `scope.value` leído (no con un demonio
+	// viejo) y, si `setScope` fallara por viejo, `saveScope` avisa que no está.
+	const saveLogsAllowSystem = (value: boolean) => {
+		if (busy.value || !scope.value) return Promise.resolve();
+		return saveScope({ logsAllowSystem: value });
+	};
+
+	const saveLogUnits = (units: string[]) => saveScope({ logsAllowedUnits: units });
+
+	const addLogUnit = async (raw = logUnitDraft.value) => {
+		const unit = normalizeLogUnit(raw);
+		if (!unit || logsAllowedUnits.value.includes(unit)) return;
+		await saveLogUnits([...logsAllowedUnits.value, unit]);
+		logUnitDraft.value = '';
+	};
+
+	const removeLogUnit = (unit: string) =>
+		saveLogUnits(logsAllowedUnits.value.filter((u) => u !== unit));
 
 	const refreshMemory = async () => {
 		try {
@@ -827,6 +873,9 @@ export function useAssistantSettings(
 		draft,
 		keyDraft,
 		webHostDraft,
+		logUnitDraft,
+		logsAllowSystem,
+		logsAllowedUnits,
 		modelErrors,
 		busy,
 		error,
@@ -841,6 +890,9 @@ export function useAssistantSettings(
 		removeFilesRoot,
 		addWebHost,
 		removeWebHost,
+		saveLogsAllowSystem,
+		addLogUnit,
+		removeLogUnit,
 		toggleMemory,
 		clearMemory,
 		cancelClear,

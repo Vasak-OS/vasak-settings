@@ -97,6 +97,23 @@ export function normalizeWebHost(raw: string): string {
 	return stripped.replace(/\.$/, '');
 }
 
+/**
+ * El mismo juego de caracteres que exige el demonio para un nombre de unidad
+ * (`UNIT_PATTERN` de `logs.rs`): letra, dígito, `@`, `.`, `_` al principio, y
+ * además `:` y `-` en el resto. El demonio no valida la forma al guardar la lista,
+ * así que se filtra acá para no agregar basura que nunca va a coincidir.
+ */
+const LOG_UNIT_PATTERN = /^[A-Za-z0-9@._][A-Za-z0-9@._:\\-]*$/;
+
+/**
+ * La unidad lista para agregar al alcance de los logs: recortada, o `''` si quedó
+ * vacía o no pasa el juego de caracteres de una unidad de systemd.
+ */
+export function normalizeLogUnit(raw: string): string {
+	const unit = raw.trim();
+	return LOG_UNIT_PATTERN.test(unit) ? unit : '';
+}
+
 export function readAssistantConfig(config: unknown): AssistantConfig {
 	const section = sectionOf(config);
 	const backend = isBackend(section.backend) ? section.backend : 'ollama';

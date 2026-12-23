@@ -52,13 +52,14 @@ import {
 
 const { t } = useI18n();
 
-/** Los cinco datos que se pueden compartir con un proveedor remoto, en el orden del contrato D-Bus. */
+/** Los seis datos que se pueden compartir con un proveedor remoto, en el orden del contrato D-Bus. */
 const SHARING_KEYS = [
 	'shareMemory',
 	'shareMail',
 	'shareCalendar',
 	'shareContacts',
 	'shareFiles',
+	'shareLogs',
 ] as const;
 
 const settings = useAssistantSettings({
@@ -613,6 +614,70 @@ onMounted(settings.refresh);
 							:label="t('views.assistant.web.add')"
 							:disabled="busy || !scopeEditable || !settings.webHostDraft.value.trim()"
 							@click="settings.addWebHost()"
+						/>
+					</form>
+				</div>
+			</ConfigSection>
+
+			<ConfigSection
+				:title="t('views.assistant.logs.title')"
+				:description="t('views.assistant.logs.description')"
+			>
+				<div class="flex flex-col gap-2">
+					<AlertMessage v-if="settings.scope.value === null" tone="info">
+						{{ t('views.assistant.sharing.unsupported') }}
+					</AlertMessage>
+					<AlertMessage v-else-if="settings.scope.value === undefined" tone="info">
+						{{ t('views.assistant.sharing.needsService') }}
+					</AlertMessage>
+					<SwitchRow
+						:label="t('views.assistant.logs.system.label')"
+						:description="t('views.assistant.logs.system.hint')"
+						:model-value="settings.logsAllowSystem.value"
+						:disabled="busy || !sharingEditable"
+						@update:model-value="(value) => settings.saveLogsAllowSystem(value)"
+					/>
+					<p class="mt-1 text-sm font-medium">{{ t('views.assistant.logs.units.title') }}</p>
+					<p class="text-sm text-tx-muted">
+						{{ t('views.assistant.logs.units.description') }}
+					</p>
+					<p v-if="!settings.logsAllowedUnits.value.length" class="text-sm text-tx-muted">
+						{{ t('views.assistant.logs.units.empty') }}
+					</p>
+					<div
+						v-for="unit in settings.logsAllowedUnits.value"
+						:key="unit"
+						class="flex items-center justify-between gap-3 rounded-corner-m bg-ui-surface/70 px-3 py-2"
+					>
+						<span class="min-w-0 truncate text-sm" :title="unit">{{ unit }}</span>
+						<ActionButton
+							:label="t('views.assistant.logs.units.remove')"
+							variant="secondary"
+							:disabled="busy || !sharingEditable"
+							@click="settings.removeLogUnit(unit)"
+						/>
+					</div>
+					<form
+						class="flex flex-wrap items-end gap-2"
+						@submit.prevent="settings.addLogUnit()"
+					>
+						<FormGroup
+							class="min-w-0 flex-1"
+							:label="t('views.assistant.logs.units.label')"
+							v-slot="{ id, describedBy }"
+						>
+							<TextInput
+								:id="id"
+								v-model="settings.logUnitDraft.value"
+								:described-by="describedBy"
+								:placeholder="t('views.assistant.logs.units.placeholder')"
+								:disabled="busy || !sharingEditable"
+							/>
+						</FormGroup>
+						<ActionButton
+							:label="t('views.assistant.logs.units.add')"
+							:disabled="busy || !sharingEditable || !settings.logUnitDraft.value.trim()"
+							@click="settings.addLogUnit()"
 						/>
 					</form>
 				</div>
