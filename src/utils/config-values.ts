@@ -1165,3 +1165,258 @@ export function writeLauncherSnippets(
 		snippets: next,
 	};
 }
+
+// --- Buscadores web del lanzador (sección `launcher.web`, vasak-prism#81) ---
+/**
+ * Los buscadores web que el lanzador (`vasak-prism`) resuelve al escribir una
+ * búsqueda: cada uno es un *bang* —el disparador que se escribe tras `!`—, un
+ * nombre y una URL con el marcador `%s` donde va la consulta ya codificada
+ * (`https://example.com/buscar?q=%s`). Más el `default`: qué bang atiende lo
+ * escrito sin bang.
+ *
+ * En el archivo (`launcher.web`) los buscadores son un objeto bang → `{name,
+ * url}`; acá se editan como una **lista** para poder agregar, quitar y renombrar
+ * el bang sin pelear con las claves de un objeto, igual que los fragmentos. El
+ * lanzador los lee de las mismas claves; esta pantalla sólo los escribe.
+ *
+ * Las reglas de lectura replican las del lanzador (`proveedores/web.rs`): una
+ * entrada con el bang vacío, con un espacio adentro, que choca con otra sin
+ * distinguir mayúsculas, que no es un objeto, sin `url`, con la `url` vacía o
+ * con un esquema que no es http(s) se saltea, y las demás quedan. Si al final no
+ * queda ninguna —o la clave `searchers` falta—, se usan los de fábrica: la lista
+ * nunca está vacía, para que la pantalla siempre tenga algo que editar y el
+ * lanzador siempre tenga a quién preguntar.
+ */
+export interface LauncherSearcher {
+	bang: string;
+	name: string;
+	url: string;
+}
+
+export interface LauncherWeb {
+	default: string;
+	searchers: LauncherSearcher[];
+}
+
+/** El marcador que el lanzador reemplaza por la consulta codificada. */
+export const SEARCH_MARKER = '%s';
+
+/** El bang que atiende lo escrito sin bang cuando el archivo no lo fija. */
+const DEFAULT_SEARCHER_BANG = 'ddg';
+
+/**
+ * Los buscadores de fábrica: los mismos doce bangs y el mismo `ddg` por defecto
+ * que el lanzador trae clavados, con el marcador `%s` explícito (el lanzador los
+ * guarda sin él y pega la consulta al final, que es equivalente). Reflejan el
+ * `launcher.web` del esquema skel de `vasak-desktop-settings`, como
+ * `DEFAULT_LAUNCHER_PREFIXES` refleja `launcher.prefixes`. Van ordenados por
+ * bang para que la lista sea estable.
+ */
+export const DEFAULT_LAUNCHER_SEARCHERS: LauncherSearcher[] = [
+	{ bang: 'arch', name: 'Arch Wiki', url: 'https://wiki.archlinux.org/index.php?search=%s' },
+	{ bang: 'aur', name: 'AUR', url: 'https://aur.archlinux.org/packages?K=%s' },
+	{ bang: 'crates', name: 'crates.io', url: 'https://crates.io/search?q=%s' },
+	{ bang: 'ddg', name: 'DuckDuckGo', url: 'https://duckduckgo.com/?q=%s' },
+	{ bang: 'docs', name: 'docs.rs', url: 'https://docs.rs/releases/search?query=%s' },
+	{ bang: 'g', name: 'Google', url: 'https://www.google.com/search?q=%s' },
+	{ bang: 'gh', name: 'GitHub', url: 'https://github.com/search?q=%s' },
+	{ bang: 'mdn', name: 'MDN', url: 'https://developer.mozilla.org/search?q=%s' },
+	{ bang: 'npm', name: 'npm', url: 'https://www.npmjs.com/search?q=%s' },
+	{ bang: 'w', name: 'Wikipedia', url: 'https://es.wikipedia.org/w/index.php?search=%s' },
+	{ bang: 'wen', name: 'Wikipedia (en)', url: 'https://en.wikipedia.org/w/index.php?search=%s' },
+	{ bang: 'yt', name: 'YouTube', url: 'https://www.youtube.com/results?search_query=%s' },
+];
+
+/** La configuración web de fábrica: los doce buscadores y el bang por defecto. */
+export const DEFAULT_LAUNCHER_WEB: LauncherWeb = {
+	default: DEFAULT_SEARCHER_BANG,
+	searchers: DEFAULT_LAUNCHER_SEARCHERS,
+};
+
+/** Copias nuevas de los de fábrica, para no exponer el arreglo compartido. */
+function factorySearchers(): LauncherSearcher[] {
+	return DEFAULT_LAUNCHER_SEARCHERS.map((searcher) => ({ ...searcher }));
+}
+
+/** El orden del lanzador: comparación por código, no por locale, para igualarlo. */
+function compareBang(a: string, b: string): number {
+	return a < b ? -1 : a > b ? 1 : 0;
+}
+
+/** Una URL de búsqueda tiene que ser http(s): la fila termina abriendo el enlace. */
+function isHttpUrl(url: string): boolean {
+	const low = url.toLowerCase();
+	return low.startsWith('http://') || low.startsWith('https://');
+}
+
+function launcherWebSection(config: unknown): Record<string, unknown> | undefined {
+	const launcher =
+		config && typeof config === 'object'
+			? ((config as Record<string, unknown>).launcher as Record<string, unknown> | undefined)
+			: undefined;
+	return launcher && typeof launcher === 'object'
+		? (launcher.web as Record<string, unknown> | undefined)
+		: undefined;
+}
+
+/**
+ * Los buscadores del objeto `launcher.web.searchers`, leídos tolerante.
+ *
+ * Replica el salteo del lanzador y cae a los de fábrica cuando no queda ninguno
+ * o la clave falta, así la pantalla nunca abre vacía.
+ */
+export function readLauncherSearchers(
+	section: Record<string, unknown> | undefined
+): LauncherSearcher[] {
+	const raw = section && typeof section === 'object' ? section.searchers : undefined;
+	// Una lista pasa el `typeof === 'object'` pero no es un objeto bang → datos;
+	// el lanzador la rechaza con `as_object()`, así que acá se hace igual.
+	if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return factorySearchers();
+
+	const list: LauncherSearcher[] = [];
+	for (const [key, value] of Object.entries(raw as Record<string, unknown>)) {
+		const bang = key.trim();
+		if (bang === '') continue;
+		if (/\s/.test(bang)) continue;
+		// Dos bangs que sólo difieren en mayúsculas chocan: el lanzador resuelve
+		// sin distinguirlas, así que el segundo quedaría inalcanzable. Gana el
+		// primero (el orden del objeto); el otro se saltea.
+		if (list.some((searcher) => searcher.bang.toLowerCase() === bang.toLowerCase())) continue;
+		if (!value || typeof value !== 'object' || Array.isArray(value)) continue;
+		const fields = value as Record<string, unknown>;
+		const url = typeof fields.url === 'string' ? fields.url.trim() : '';
+		if (url === '' || !isHttpUrl(url)) continue;
+		const nameRaw = typeof fields.name === 'string' ? fields.name.trim() : '';
+		list.push({ bang, name: nameRaw === '' ? bang : nameRaw, url });
+	}
+	if (list.length === 0) return factorySearchers();
+	list.sort((a, b) => compareBang(a.bang, b.bang));
+	return list;
+}
+
+/**
+ * El bang por defecto, resuelto como el lanzador: si `default` nombra uno que
+ * existe (sin distinguir mayúsculas) ese gana, con el bang tal cual quedó en la
+ * lista; si no, `ddg` si está y, si no, el primero. La lista nunca está vacía.
+ */
+export function readLauncherDefault(
+	section: Record<string, unknown> | undefined,
+	searchers: LauncherSearcher[]
+): string {
+	const raw = section && typeof section === 'object' ? section.default : undefined;
+	if (typeof raw === 'string') {
+		const bang = raw.trim().toLowerCase();
+		const found = searchers.find((searcher) => searcher.bang.toLowerCase() === bang);
+		if (found) return found.bang;
+	}
+	const ddg = searchers.find((searcher) => searcher.bang.toLowerCase() === DEFAULT_SEARCHER_BANG);
+	return ddg?.bang ?? searchers[0]?.bang ?? DEFAULT_SEARCHER_BANG;
+}
+
+/** La sección `launcher.web` entera: los buscadores y su bang por defecto. */
+export function readLauncherWeb(config: unknown): LauncherWeb {
+	const section = launcherWebSection(config);
+	const searchers = readLauncherSearchers(section);
+	return { default: readLauncherDefault(section, searchers), searchers };
+}
+
+/**
+ * Deja la sección `launcher.web` con los buscadores elegidos.
+ *
+ * Arma el objeto bang → `{name, url}` desde la lista: saltea los de bang vacío
+ * y, ante dos con el mismo bang, gana el último (lo mismo que haría un objeto).
+ * Guarda los campos recortados. Conserva el resto de `launcher` con
+ * `...previous`; quien guarda debe pasar una configuración recién leída.
+ */
+export function writeLauncherWeb(config: Record<string, unknown>, web: LauncherWeb): void {
+	const launcher = (config.launcher as Record<string, unknown> | undefined) ?? {};
+	// Sin prototipo: un bang `__proto__` sobre un `{}` normal no crearía una
+	// propiedad propia y el buscador se perdería al guardar.
+	const searchers: Record<string, { name: string; url: string }> = Object.create(null);
+	for (const entry of web.searchers) {
+		const bang = entry.bang.trim();
+		if (bang === '') continue;
+		searchers[bang] = { name: entry.name.trim(), url: entry.url.trim() };
+	}
+	config.launcher = {
+		...launcher,
+		web: {
+			default: web.default.trim(),
+			searchers,
+		},
+	};
+}
+
+/** El problema de un campo de un buscador, si lo hay. */
+export type SearcherFieldIssue = 'empty' | 'whitespace' | 'duplicate' | 'scheme' | 'marker';
+
+export interface SearcherIssues {
+	bang?: SearcherFieldIssue;
+	url?: SearcherFieldIssue;
+}
+
+/**
+ * Valida la lista para avisar antes de guardar. Por entrada: el bang no puede
+ * estar vacío, llevar un espacio —no se podría escribir— ni repetir otro bang
+ * sin distinguir mayúsculas; la `url` no puede estar vacía, tiene que ser http(s)
+ * y llevar el marcador `%s` donde va la consulta. Un bang vacío no cuenta como
+ * repetición de otro vacío. El índice del resultado coincide con el de la lista.
+ */
+export function validateLauncherSearchers(searchers: LauncherSearcher[]): SearcherIssues[] {
+	const seen = new Set<string>();
+	return searchers.map((entry) => {
+		const issues: SearcherIssues = {};
+		const bang = entry.bang.trim();
+		if (bang === '') issues.bang = 'empty';
+		else if (/\s/.test(bang)) issues.bang = 'whitespace';
+		else if (seen.has(bang.toLowerCase())) issues.bang = 'duplicate';
+		if (issues.bang === undefined && bang !== '') seen.add(bang.toLowerCase());
+
+		const url = entry.url.trim();
+		if (url === '') issues.url = 'empty';
+		else if (!isHttpUrl(url)) issues.url = 'scheme';
+		else if (!url.includes(SEARCH_MARKER)) issues.url = 'marker';
+
+		return issues;
+	});
+}
+
+/** Hay algún error en la lista: deshabilita Aplicar hasta corregirlo. */
+export function launcherSearchersHaveErrors(issues: SearcherIssues[]): boolean {
+	return issues.some((issue) => issue.bang !== undefined || issue.url !== undefined);
+}
+
+/**
+ * Codifica la consulta como el lanzador (`codificar` en `web.rs`): lo «sin
+ * reservar» (`A-Za-z0-9-._~`) queda, el espacio va como `%20` y todo lo demás en
+ * porcentaje byte a byte en hexadecimal mayúsculo. A mano, no con
+ * `encodeURIComponent`, para igualar byte a byte lo que abre el lanzador.
+ */
+export function encodeSearchQuery(text: string): string {
+	let out = '';
+	for (const byte of new TextEncoder().encode(text)) {
+		const unreserved =
+			(byte >= 0x41 && byte <= 0x5a) ||
+			(byte >= 0x61 && byte <= 0x7a) ||
+			(byte >= 0x30 && byte <= 0x39) ||
+			byte === 0x2d ||
+			byte === 0x5f ||
+			byte === 0x2e ||
+			byte === 0x7e;
+		if (unreserved) out += String.fromCharCode(byte);
+		else if (byte === 0x20) out += '%20';
+		else out += `%${byte.toString(16).toUpperCase().padStart(2, '0')}`;
+	}
+	return out;
+}
+
+/**
+ * Arma la URL final para una consulta de muestra, como el lanzador (`armar_url`):
+ * reemplaza **todas** las apariciones de `%s` por la consulta codificada y, si no
+ * hay ninguna, la pega al final. Sirve para la vista previa del editor.
+ */
+export function resolveSearchTemplate(template: string, query: string): string {
+	const encoded = encodeSearchQuery(query);
+	if (template.includes(SEARCH_MARKER)) return template.split(SEARCH_MARKER).join(encoded);
+	return `${template}${encoded}`;
+}

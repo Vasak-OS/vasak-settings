@@ -1,10 +1,12 @@
 <script lang="ts" setup>
 /**
- * La configuración del lanzador (`vasak-prism`): prefijos y fragmentos.
+ * La configuración del lanzador (`vasak-prism`): prefijos, fragmentos y
+ * buscadores web.
  *
- * Edita dos secciones de `vasak.conf`: `launcher.prefixes` —los prefijos con que
- * el lanzador decide a qué proveedor va lo escrito— y `launcher.snippets` —los
- * fragmentos de texto que expanden un disparador—. El lanzador los lee de las
+ * Edita tres secciones de `vasak.conf`: `launcher.prefixes` —los prefijos con
+ * que el lanzador decide a qué proveedor va lo escrito—, `launcher.snippets`
+ * —los fragmentos de texto que expanden un disparador— y `launcher.web` —los
+ * buscadores web con su bang y la URL con `%s`—. El lanzador los lee de las
  * mismas claves; esta pantalla sólo los escribe.
  *
  * Al guardar se relee la configuración y se conserva el resto (`...previous`),
@@ -19,18 +21,25 @@
 import { readConfig, useConfigStore, writeConfig } from '@vasakgroup/plugin-config-manager';
 import { useI18n } from '@vasakgroup/tauri-plugin-i18n';
 import { AlertMessage, EmptyState, PageHeader } from '@vasakgroup/vue-libvasak';
-import { onMounted, ref } from 'vue';
+import { computed, onMounted, ref } from 'vue';
 import LauncherPrefixes from '@/components/launcher/LauncherPrefixes.vue';
+import LauncherSearchers from '@/components/launcher/LauncherSearchers.vue';
 import LauncherSnippets from '@/components/launcher/LauncherSnippets.vue';
 import {
 	DEFAULT_LAUNCHER_PREFIXES,
 	DEFAULT_LAUNCHER_SNIPPETS,
+	DEFAULT_LAUNCHER_WEB,
 	type LauncherPrefixes as LauncherPrefixesModel,
 	type LauncherSnippets as LauncherSnippetsModel,
+	type LauncherWeb as LauncherWebModel,
+	launcherSearchersHaveErrors,
 	readLauncherPrefixes,
 	readLauncherSnippets,
+	readLauncherWeb,
+	validateLauncherSearchers,
 	writeLauncherPrefixes,
 	writeLauncherSnippets,
+	writeLauncherWeb,
 } from '@/utils/config-values';
 
 const { t } = useI18n();
@@ -45,6 +54,18 @@ let successTimer: ReturnType<typeof setTimeout> | undefined;
 
 const prefixes = ref<LauncherPrefixesModel>({ ...DEFAULT_LAUNCHER_PREFIXES });
 const snippets = ref<LauncherSnippetsModel>([...DEFAULT_LAUNCHER_SNIPPETS]);
+const web = ref<LauncherWebModel>({
+	default: DEFAULT_LAUNCHER_WEB.default,
+	searchers: DEFAULT_LAUNCHER_WEB.searchers.map((searcher) => ({ ...searcher })),
+});
+
+// Con algún buscador roto (bang vacío, repetido, URL sin http(s) o sin `%s`) no
+// se habilita Aplicar: guardar lo escribiría y el lanzador saltearía lo malo,
+// que no es lo que el usuario ve en pantalla. El resto de las secciones no
+// bloquea; sólo los buscadores validan antes de guardar.
+const searchersInvalid = computed(() =>
+	launcherSearchersHaveErrors(validateLauncherSearchers(web.value.searchers))
+);
 
 onMounted(async () => {
 	try {
@@ -53,6 +74,7 @@ onMounted(async () => {
 		const vskConfig = await readConfig();
 		prefixes.value = readLauncherPrefixes(vskConfig);
 		snippets.value = readLauncherSnippets(vskConfig);
+		web.value = readLauncherWeb(vskConfig);
 		// Sólo con la carga hecha se habilita Aplicar: si falla, el formulario
 		// se queda con los de fábrica y escribirlos pisaría los prefijos reales.
 		loaded.value = true;
@@ -78,6 +100,7 @@ const saveConfig = async () => {
 
 		writeLauncherPrefixes(latest as unknown as Record<string, unknown>, prefixes.value);
 		writeLauncherSnippets(latest as unknown as Record<string, unknown>, snippets.value);
+		writeLauncherWeb(latest as unknown as Record<string, unknown>, web.value);
 		await writeConfig(latest);
 
 		// El lanzador relee los prefijos en su próxima sesión: un cambio vale la
@@ -110,7 +133,7 @@ const saveConfig = async () => {
 					v-if="!loading"
 					type="button"
 					class="w-fit rounded-corner-m border border-ui-border bg-ui-surface/70 px-4 py-2 text-sm font-medium hover:bg-ui-surface disabled:opacity-50"
-					:disabled="saving || !loaded"
+					:disabled="saving || !loaded || searchersInvalid"
 					@click="saveConfig"
 				>
 					{{ saving ? t('common.saving') : t('views.launcher.applyChanges') }}
@@ -131,6 +154,7 @@ const saveConfig = async () => {
 				<AlertMessage tone="info">{{ t('views.launcher.collisionHint') }}</AlertMessage>
 
 				<LauncherPrefixes v-model="prefixes" />
+				<LauncherSearchers v-model="web" />
 				<LauncherSnippets v-model="snippets" />
 			</template>
 		</div>

@@ -1183,6 +1183,32 @@ views:
       add: Add snippet
       remove: Remove
       empty: No snippets yet. Add one to get started.
+    searchers:
+      title: Web searchers
+      description: >-
+        The searchers the launcher opens when you type a search. Each one has its
+        bang —what you type after «!»—, a name and the URL.
+      markerHint: >-
+        In the URL, put «%s» where your query goes: the launcher replaces it with
+        the query. For example, https://example.com/search?q=%s
+      bangLabel: Bang
+      bangPlaceholder: 'bang, e.g. g'
+      nameLabel: Name
+      namePlaceholder: Searcher name
+      urlLabel: URL
+      urlPlaceholder: 'https://example.com/search?q=%s'
+      preview: 'Result:'
+      add: Add searcher
+      remove: Remove
+      empty: No searchers yet. Add one to get started.
+      defaultLabel: Default searcher
+      defaultHint: Handles what you search without typing a bang.
+      errors:
+        empty: Fill in this field.
+        whitespace: The bang can't contain spaces.
+        duplicate: Another searcher already uses this bang.
+        scheme: The URL must start with http:// or https://
+        marker: The «%s» marker is missing from the URL, where the query goes.
   startMenu:
     title: Start menu
     description: What shape the desktop menu has and what it shows.
