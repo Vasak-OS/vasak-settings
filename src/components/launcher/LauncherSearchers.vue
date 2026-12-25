@@ -19,8 +19,9 @@
  */
 import { useI18n } from '@vasakgroup/tauri-plugin-i18n';
 import { ActionButton, ConfigSection, SelectField, TextInput } from '@vasakgroup/vue-libvasak';
-import { computed } from 'vue';
+import { computed, ref, watch } from 'vue';
 import {
+	type LauncherSearcher,
 	type LauncherWeb,
 	resolveSearchTemplate,
 	type SearcherFieldIssue,
@@ -29,6 +30,51 @@ import {
 
 const props = defineProps<{ modelValue: LauncherWeb }>();
 const emit = defineEmits<{ 'update:modelValue': [LauncherWeb] }>();
+
+/**
+ * La identidad del buscador por defecto es su **fila**, no el texto de su bang.
+ * Se guarda la posición de esa fila; el bang persistido se deriva de ella al
+ * emitir. Así, con dos filas que comparten el bang (un choque a medio resolver),
+ * renombrar la fila del default lo mantiene en ella sea cual sea el orden de las
+ * filas, y renombrar otra fila no se lo lleva. Rastrear por el texto del bang no
+ * puede distinguir esos casos cuando el bang está duplicado.
+ *
+ * El índice es -1 cuando no hay default (bang vacío o que no coincide con
+ * ninguna fila). Se re-sincroniza desde el modelo sólo ante un cambio externo
+ * (la carga): nuestros propios emits no lo disparan, porque ahí el bang del
+ * modelo ya es el de la fila que tenemos marcada.
+ */
+const defaultIndex = ref(-1);
+
+watch(
+	() => props.modelValue,
+	(web) => {
+		const marked = web.searchers[defaultIndex.value]?.bang;
+		if (marked !== undefined && marked.toLowerCase() === web.default.toLowerCase()) return;
+		defaultIndex.value =
+			web.default === ''
+				? -1
+				: web.searchers.findIndex(
+						(searcher) => searcher.bang.toLowerCase() === web.default.toLowerCase()
+					);
+	},
+	{ immediate: true }
+);
+
+/** El bang de la fila marcada como default, o '' si no hay fila marcada. */
+function defaultBang(searchers: LauncherSearcher[], index: number): string {
+	return searchers[index]?.bang ?? '';
+}
+
+/** El índice del primer buscador entero (bang y URL sin problema), o 0, o -1. */
+function firstEnteroIndex(searchers: LauncherSearcher[]): number {
+	if (searchers.length === 0) return -1;
+	const problems = validateLauncherSearchers(searchers);
+	const entero = searchers.findIndex(
+		(_searcher, i) => problems[i]?.bang === undefined && problems[i]?.url === undefined
+	);
+	return Math.max(entero, 0);
+}
 
 const { t } = useI18n();
 
@@ -63,60 +109,39 @@ function emitWeb(web: LauncherWeb) {
 	emit('update:modelValue', web);
 }
 
-/** El primer buscador entero (bang y URL sin problema), o el primero a secas, o ''. */
-function firstDefault(searchers: typeof props.modelValue.searchers): string {
-	const issues = validateLauncherSearchers(searchers);
-	const entero = searchers.find(
-		(_searcher, i) => issues[i]?.bang === undefined && issues[i]?.url === undefined
-	);
-	return entero?.bang ?? searchers[0]?.bang ?? '';
-}
-
-/**
- * La fila que lleva el buscador por defecto: la **primera** cuyo bang coincide
- * con `default` sin distinguir mayúsculas, que es como lo resuelve el lanzador.
- * El default se identifica por su fila, no por el texto del bang: así, con dos
- * filas que comparten el bang (un choque a medio resolver), renombrar la fila
- * del default lo mantiene en ella y renombrar la otra no se lo lleva. Devuelve
- * -1 si el default está vacío o no coincide con ninguna fila.
- */
-function defaultRowIndex(): number {
-	const def = props.modelValue.default;
-	if (def === '') return -1;
-	return props.modelValue.searchers.findIndex(
-		(searcher) => searcher.bang.toLowerCase() === def.toLowerCase()
-	);
+/** Emite el modelo con el bang del default derivado de su fila marcada. */
+function emitWithDefault(searchers: LauncherSearcher[]) {
+	emitWeb({ default: defaultBang(searchers, defaultIndex.value), searchers });
 }
 
 function setField(index: number, field: 'bang' | 'name' | 'url', value: string) {
 	const searchers = props.modelValue.searchers.map((searcher, i) =>
 		i === index ? { ...searcher, [field]: value } : searcher
 	);
-	// Al renombrar la fila del default, el default la sigue, para que no quede
-	// apuntando a un bang que ya no existe.
-	let def = props.modelValue.default;
-	if (field === 'bang' && defaultRowIndex() === index) def = value;
-	emitWeb({ default: def, searchers });
+	// El default se deriva de su fila: si se renombró esa fila, su bang nuevo pasa
+	// a ser el default automáticamente; renombrar otra fila no lo toca.
+	emitWithDefault(searchers);
 }
 
 function setDefault(value: string) {
-	emitWeb({ ...props.modelValue, default: value });
+	// El valor es el bang de un buscador entero (único entre los enteros), así que
+	// basta con ubicar su fila para marcarla como default.
+	defaultIndex.value = props.modelValue.searchers.findIndex((searcher) => searcher.bang === value);
+	emitWithDefault(props.modelValue.searchers);
 }
 
 function add() {
-	emitWeb({
-		...props.modelValue,
-		searchers: [...props.modelValue.searchers, { bang: '', name: '', url: '' }],
-	});
+	emitWithDefault([...props.modelValue.searchers, { bang: '', name: '', url: '' }]);
 }
 
 function remove(index: number) {
 	const searchers = props.modelValue.searchers.filter((_, i) => i !== index);
 	// Al quitar la fila del default, se elige otra entera de las que quedan (o
-	// cadena vacía si no queda ninguna), para que el default no quede colgado.
-	let def = props.modelValue.default;
-	if (defaultRowIndex() === index) def = firstDefault(searchers);
-	emitWeb({ default: def, searchers });
+	// ninguna si no queda); al quitar una fila anterior, el default se corre una
+	// posición para seguir apuntando a la misma fila.
+	if (index === defaultIndex.value) defaultIndex.value = firstEnteroIndex(searchers);
+	else if (index < defaultIndex.value) defaultIndex.value -= 1;
+	emitWithDefault(searchers);
 }
 
 /** La vista previa de una entrada, con una consulta de muestra codificada. */
