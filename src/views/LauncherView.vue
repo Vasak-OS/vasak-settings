@@ -118,10 +118,20 @@ const saveConfig = async () => {
 		const latest = await readConfig();
 		if (!latest) throw new Error('configuración no disponible');
 
-		// Se revalida el mismo borrador que se va a escribir, no sólo lo que había
-		// al apretar Aplicar: entre el `await` de la relectura y la escritura el
-		// usuario pudo dejar un buscador roto, y no debe guardarse.
-		if (webChanged.value && webHasErrors.value) {
+		// Se congela el borrador web que se va a enviar, antes de validar y
+		// serializar: el editor sigue habilitado durante la escritura, y una
+		// edición posterior (durante el `await writeConfig`) no debe colarse en lo
+		// que se guarda ni en la nueva base. Lo que se valida, lo que se escribe y
+		// lo que pasa a ser base es este mismo snapshot.
+		const submittedWeb = cloneWeb(web.value);
+		const wroteWeb = loadedWeb.value !== null && !launcherWebEquals(submittedWeb, loadedWeb.value);
+
+		// Se revalida el snapshot enviado, no sólo lo que había al apretar Aplicar:
+		// entre el `await` de la relectura y acá el usuario pudo dejarlo roto.
+		if (
+			wroteWeb &&
+			launcherSearchersHaveErrors(validateLauncherSearchers(submittedWeb.searchers))
+		) {
 			error.value = t('views.launcher.searchers.invalidOnSave');
 			return;
 		}
@@ -131,13 +141,14 @@ const saveConfig = async () => {
 		// La sección web se escribe sólo si el usuario la tocó: si no, se deja en
 		// el archivo tal como estaba (la relectura fresca la conserva), sin pisarla
 		// con el borrador normalizado del editor.
-		if (webChanged.value) {
-			writeLauncherWeb(latest as unknown as Record<string, unknown>, web.value);
+		if (wroteWeb) {
+			writeLauncherWeb(latest as unknown as Record<string, unknown>, submittedWeb);
 		}
 		await writeConfig(latest);
-		// Lo guardado pasa a ser la nueva base: un segundo Aplicar no reescribe la
-		// web si no se la volvió a tocar.
-		loadedWeb.value = cloneWeb(web.value);
+		// La base avanza sólo al snapshot efectivamente escrito, y sólo si se
+		// escribió la web: las ediciones hechas durante la escritura siguen
+		// pendientes para el próximo Aplicar.
+		if (wroteWeb) loadedWeb.value = submittedWeb;
 
 		// El lanzador relee los prefijos en su próxima sesión: un cambio vale la
 		// vez siguiente que se abre, como las secciones de la configuración.

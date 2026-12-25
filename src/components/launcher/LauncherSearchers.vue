@@ -43,14 +43,15 @@ function issueText(issue: SearcherFieldIssue | undefined): string {
 }
 
 /**
- * Las opciones del buscador por defecto: los bangs sin problema, porque elegir
- * uno roto como defecto no tendría sentido. El valor es el bang; la etiqueta, el
- * nombre con el bang.
+ * Las opciones del buscador por defecto: sólo los buscadores **enteros** —bang y
+ * URL sin problema—, porque elegir como defecto uno con el bang bueno pero la URL
+ * rota no tendría sentido. El valor es el bang; la etiqueta, el nombre con el bang.
  */
 const defaultOptions = computed(() =>
 	props.modelValue.searchers
 		.filter(
-			(searcher, index) => issues.value[index]?.bang === undefined && searcher.bang.trim() !== ''
+			(_searcher, index) =>
+				issues.value[index]?.bang === undefined && issues.value[index]?.url === undefined
 		)
 		.map((searcher) => ({
 			value: searcher.bang,
@@ -62,23 +63,29 @@ function emitWeb(web: LauncherWeb) {
 	emit('update:modelValue', web);
 }
 
-/** El primer bang válido de una lista, o el primero a secas, o cadena vacía. */
+/** El primer buscador entero (bang y URL sin problema), o el primero a secas, o ''. */
 function firstDefault(searchers: typeof props.modelValue.searchers): string {
 	const issues = validateLauncherSearchers(searchers);
-	const valido = searchers.find(
-		(searcher, i) => issues[i]?.bang === undefined && searcher.bang.trim() !== ''
+	const entero = searchers.find(
+		(_searcher, i) => issues[i]?.bang === undefined && issues[i]?.url === undefined
 	);
-	return valido?.bang ?? searchers[0]?.bang ?? '';
+	return entero?.bang ?? searchers[0]?.bang ?? '';
 }
 
 function setField(index: number, field: 'bang' | 'name' | 'url', value: string) {
 	const searchers = props.modelValue.searchers.map((searcher, i) =>
 		i === index ? { ...searcher, [field]: value } : searcher
 	);
-	// Al renombrar el bang del buscador por defecto, el default lo sigue: si no,
-	// quedaría apuntando a un bang que ya no existe y la lectura caería a otro.
+	// Al renombrar el bang del buscador por defecto, el default lo sigue, para que
+	// no quede apuntando a un bang que ya no existe. Pero sólo si el bang viejo
+	// identifica sin ambigüedad a ese buscador: si está vacío, o si otra fila tiene
+	// el mismo bang (un choque a medio resolver), seguirlo haría que la fila
+	// equivocada se quede con el default, así que no se mueve.
 	let def = props.modelValue.default;
-	if (field === 'bang' && props.modelValue.searchers[index]?.bang === def) def = value;
+	if (field === 'bang' && def !== '' && props.modelValue.searchers[index]?.bang === def) {
+		const otraFilaIgual = props.modelValue.searchers.some((s, i) => i !== index && s.bang === def);
+		if (!otraFilaIgual) def = value;
+	}
 	emitWeb({ default: def, searchers });
 }
 
