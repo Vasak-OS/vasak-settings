@@ -538,3 +538,51 @@ describe('el prefijo kill del lanzador en los catálogos', () => {
 		});
 	}
 });
+
+describe('los buscadores web del lanzador', () => {
+	// Las claves que `LauncherSearchers.vue` pide; los errores se arman con una
+	// plantilla (`errors.${issue}`), así que van una por una.
+	const USED = [
+		'title',
+		'description',
+		'markerHint',
+		'bangLabel',
+		'bangPlaceholder',
+		'nameLabel',
+		'namePlaceholder',
+		'urlLabel',
+		'urlPlaceholder',
+		'preview',
+		'add',
+		'remove',
+		'empty',
+		'defaultLabel',
+		'defaultHint',
+		'errors.empty',
+		'errors.whitespace',
+		'errors.duplicate',
+		'errors.scheme',
+		'errors.marker',
+	];
+
+	test('views.launcher.searchers tiene todas las claves, con texto, en los dos idiomas', async () => {
+		for (const language of LANGUAGES) {
+			const root = await catalog(language);
+			const missing = USED.filter(
+				(key) => !isFilledText(valueAt(root, `views.launcher.searchers.${key}`))
+			);
+			check(
+				missing.length === 0,
+				`faltan en ${language}.yml (views.launcher.searchers): ${JSON.stringify(missing)}`
+			);
+		}
+	});
+
+	test('el aviso del marcador nombra «%s» en los dos idiomas', async () => {
+		for (const language of LANGUAGES) {
+			const root = await catalog(language);
+			expect(textAt(root, 'views.launcher.searchers.markerHint')).toContain('%s');
+			expect(textAt(root, 'views.launcher.searchers.errors.marker')).toContain('%s');
+		}
+	});
+});
