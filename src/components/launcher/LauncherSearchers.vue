@@ -72,20 +72,30 @@ function firstDefault(searchers: typeof props.modelValue.searchers): string {
 	return entero?.bang ?? searchers[0]?.bang ?? '';
 }
 
+/**
+ * La fila que lleva el buscador por defecto: la **primera** cuyo bang coincide
+ * con `default` sin distinguir mayúsculas, que es como lo resuelve el lanzador.
+ * El default se identifica por su fila, no por el texto del bang: así, con dos
+ * filas que comparten el bang (un choque a medio resolver), renombrar la fila
+ * del default lo mantiene en ella y renombrar la otra no se lo lleva. Devuelve
+ * -1 si el default está vacío o no coincide con ninguna fila.
+ */
+function defaultRowIndex(): number {
+	const def = props.modelValue.default;
+	if (def === '') return -1;
+	return props.modelValue.searchers.findIndex(
+		(searcher) => searcher.bang.toLowerCase() === def.toLowerCase()
+	);
+}
+
 function setField(index: number, field: 'bang' | 'name' | 'url', value: string) {
 	const searchers = props.modelValue.searchers.map((searcher, i) =>
 		i === index ? { ...searcher, [field]: value } : searcher
 	);
-	// Al renombrar el bang del buscador por defecto, el default lo sigue, para que
-	// no quede apuntando a un bang que ya no existe. Pero sólo si el bang viejo
-	// identifica sin ambigüedad a ese buscador: si está vacío, o si otra fila tiene
-	// el mismo bang (un choque a medio resolver), seguirlo haría que la fila
-	// equivocada se quede con el default, así que no se mueve.
+	// Al renombrar la fila del default, el default la sigue, para que no quede
+	// apuntando a un bang que ya no existe.
 	let def = props.modelValue.default;
-	if (field === 'bang' && def !== '' && props.modelValue.searchers[index]?.bang === def) {
-		const otraFilaIgual = props.modelValue.searchers.some((s, i) => i !== index && s.bang === def);
-		if (!otraFilaIgual) def = value;
-	}
+	if (field === 'bang' && defaultRowIndex() === index) def = value;
 	emitWeb({ default: def, searchers });
 }
 
@@ -102,10 +112,10 @@ function add() {
 
 function remove(index: number) {
 	const searchers = props.modelValue.searchers.filter((_, i) => i !== index);
-	// Al quitar el buscador por defecto, se elige otro válido de los que quedan
-	// (o cadena vacía si no queda ninguno), para que el default no quede colgado.
+	// Al quitar la fila del default, se elige otra entera de las que quedan (o
+	// cadena vacía si no queda ninguna), para que el default no quede colgado.
 	let def = props.modelValue.default;
-	if (props.modelValue.searchers[index]?.bang === def) def = firstDefault(searchers);
+	if (defaultRowIndex() === index) def = firstDefault(searchers);
 	emitWeb({ default: def, searchers });
 }
 
