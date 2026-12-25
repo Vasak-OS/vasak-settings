@@ -1240,7 +1240,9 @@ function factorySearchers(): LauncherSearcher[] {
 
 /** El orden del lanzador: comparación por código, no por locale, para igualarlo. */
 function compareBang(a: string, b: string): number {
-	return a < b ? -1 : a > b ? 1 : 0;
+	if (a < b) return -1;
+	if (a > b) return 1;
+	return 0;
 }
 
 /** Una URL de búsqueda tiene que ser http(s): la fila termina abriendo el enlace. */
@@ -1260,10 +1262,30 @@ function launcherWebSection(config: unknown): Record<string, unknown> | undefine
 }
 
 /**
+ * Un buscador leído de una entrada del objeto, o `null` si hay que saltearla.
+ *
+ * Replica el salteo del lanzador: bang vacío o con espacio, bang que choca con
+ * otro ya tomado sin distinguir mayúsculas (`taken`), valor que no es objeto, o
+ * `url` ausente/vacía/sin esquema http(s).
+ */
+function parseSearcher(key: string, value: unknown, taken: Set<string>): LauncherSearcher | null {
+	const bang = key.trim();
+	if (bang === '' || /\s/.test(bang)) return null;
+	if (taken.has(bang.toLowerCase())) return null;
+	if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+	const fields = value as Record<string, unknown>;
+	const url = typeof fields.url === 'string' ? fields.url.trim() : '';
+	if (url === '' || !isHttpUrl(url)) return null;
+	const nameRaw = typeof fields.name === 'string' ? fields.name.trim() : '';
+	return { bang, name: nameRaw === '' ? bang : nameRaw, url };
+}
+
+/**
  * Los buscadores del objeto `launcher.web.searchers`, leídos tolerante.
  *
  * Replica el salteo del lanzador y cae a los de fábrica cuando no queda ninguno
- * o la clave falta, así la pantalla nunca abre vacía.
+ * o la clave falta, así la pantalla nunca abre vacía. Ante dos bangs que sólo
+ * difieren en mayúsculas gana el primero (el orden del objeto); el otro se saltea.
  */
 export function readLauncherSearchers(
 	section: Record<string, unknown> | undefined
@@ -1274,20 +1296,12 @@ export function readLauncherSearchers(
 	if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return factorySearchers();
 
 	const list: LauncherSearcher[] = [];
+	const taken = new Set<string>();
 	for (const [key, value] of Object.entries(raw as Record<string, unknown>)) {
-		const bang = key.trim();
-		if (bang === '') continue;
-		if (/\s/.test(bang)) continue;
-		// Dos bangs que sólo difieren en mayúsculas chocan: el lanzador resuelve
-		// sin distinguirlas, así que el segundo quedaría inalcanzable. Gana el
-		// primero (el orden del objeto); el otro se saltea.
-		if (list.some((searcher) => searcher.bang.toLowerCase() === bang.toLowerCase())) continue;
-		if (!value || typeof value !== 'object' || Array.isArray(value)) continue;
-		const fields = value as Record<string, unknown>;
-		const url = typeof fields.url === 'string' ? fields.url.trim() : '';
-		if (url === '' || !isHttpUrl(url)) continue;
-		const nameRaw = typeof fields.name === 'string' ? fields.name.trim() : '';
-		list.push({ bang, name: nameRaw === '' ? bang : nameRaw, url });
+		const searcher = parseSearcher(key, value, taken);
+		if (searcher === null) continue;
+		taken.add(searcher.bang.toLowerCase());
+		list.push(searcher);
 	}
 	if (list.length === 0) return factorySearchers();
 	list.sort((a, b) => compareBang(a.bang, b.bang));
@@ -1398,10 +1412,7 @@ export function launcherWebEquals(a: LauncherWeb, b: LauncherWeb): boolean {
 	return a.searchers.every((searcher, index) => {
 		const other = b.searchers[index];
 		return (
-			other !== undefined &&
-			searcher.bang === other.bang &&
-			searcher.name === other.name &&
-			searcher.url === other.url
+			searcher.bang === other?.bang && searcher.name === other?.name && searcher.url === other?.url
 		);
 	});
 }
@@ -1423,7 +1434,7 @@ export function encodeSearchQuery(text: string): string {
 			byte === 0x5f ||
 			byte === 0x2e ||
 			byte === 0x7e;
-		if (unreserved) out += String.fromCharCode(byte);
+		if (unreserved) out += String.fromCodePoint(byte);
 		else if (byte === 0x20) out += '%20';
 		else out += `%${byte.toString(16).toUpperCase().padStart(2, '0')}`;
 	}
