@@ -317,6 +317,86 @@ describe('LauncherSearchers: el default sigue al buscador', () => {
 		expect(lastModel(wrapper).searchers.map((x) => x.bang)).toEqual(['e', 'd']);
 	});
 
+	test('la fila del default va DESPUÉS de la que choca: renombrarla la sigue', async () => {
+		const model: Model = {
+			default: 'g',
+			searchers: [
+				{ bang: 'd', name: 'B', url: 'https://b.test/%s' },
+				{ bang: 'g', name: 'A', url: 'https://a.test/%s' },
+			],
+		};
+		const wrapper = mount(LauncherSearchers, { props: { modelValue: model } });
+		// 1) A (2ª fila): g → d. El default la sigue: filas [d, d], default d.
+		await type(fieldsOf(wrapper, 1)[0], 'd');
+		expect(lastModel(wrapper).default).toBe('d');
+		expect(lastModel(wrapper).searchers.map((x) => x.bang)).toEqual(['d', 'd']);
+		await wrapper.setProps({ modelValue: lastModel(wrapper) });
+		// 2) A: d → e. Sigue a A (no se queda en `d`, que ahora sería B).
+		await type(fieldsOf(wrapper, 1)[0], 'e');
+		expect(lastModel(wrapper).default).toBe('e');
+		expect(lastModel(wrapper).searchers.map((x) => x.bang)).toEqual(['d', 'e']);
+	});
+
+	test('B primero: renombrar la fila ajena B tras el choque no mueve el default', async () => {
+		const model: Model = {
+			default: 'g',
+			searchers: [
+				{ bang: 'd', name: 'B', url: 'https://b.test/%s' },
+				{ bang: 'g', name: 'A', url: 'https://a.test/%s' },
+			],
+		};
+		const wrapper = mount(LauncherSearchers, { props: { modelValue: model } });
+		await type(fieldsOf(wrapper, 1)[0], 'd');
+		await wrapper.setProps({ modelValue: lastModel(wrapper) });
+		await type(fieldsOf(wrapper, 0)[0], 'e');
+		expect(lastModel(wrapper).default).toBe('d');
+		expect(lastModel(wrapper).searchers.map((x) => x.bang)).toEqual(['e', 'd']);
+	});
+
+	test('quitar una fila anterior a la del default mantiene el default en su fila', async () => {
+		const model: Model = {
+			default: 'c',
+			searchers: [
+				{ bang: 'a', name: 'A', url: 'https://a.test/%s' },
+				{ bang: 'b', name: 'B', url: 'https://b.test/%s' },
+				{ bang: 'c', name: 'C', url: 'https://c.test/%s' },
+			],
+		};
+		const wrapper = mount(LauncherSearchers, { props: { modelValue: model } });
+		await buttonsLabeled(wrapper, 'views.launcher.searchers.remove')[0].trigger('click');
+		expect(lastModel(wrapper).default).toBe('c');
+		await wrapper.setProps({ modelValue: lastModel(wrapper) });
+		// El corrimiento de índice se respeta: renombrar `c` (ahora 2ª fila) sigue valiendo.
+		await type(fieldsOf(wrapper, 1)[0], 'z');
+		expect(lastModel(wrapper).default).toBe('z');
+	});
+
+	test('elegir otro default en el selector lo mueve de fila y los renombres lo siguen', async () => {
+		const wrapper = mount(LauncherSearchers, { props: { modelValue: two } });
+		wrapper.findComponent(SelectField).vm.$emit('update:modelValue', 'b');
+		await flushPromises();
+		expect(lastModel(wrapper).default).toBe('b');
+		await wrapper.setProps({ modelValue: lastModel(wrapper) });
+		await type(fieldsOf(wrapper, 1)[0], 'bb');
+		expect(lastModel(wrapper).default).toBe('bb');
+		await wrapper.setProps({ modelValue: lastModel(wrapper) });
+		await type(fieldsOf(wrapper, 0)[0], 'aa');
+		expect(lastModel(wrapper).default).toBe('bb');
+	});
+
+	test('una carga externa con otro default re-sincroniza la fila marcada', async () => {
+		const wrapper = mount(LauncherSearchers, { props: { modelValue: two } });
+		await wrapper.setProps({ modelValue: { ...two, default: 'b' } });
+		await type(fieldsOf(wrapper, 1)[0], 'nb');
+		expect(lastModel(wrapper).default).toBe('nb');
+	});
+
+	test('agregar una fila no mueve el default', async () => {
+		const wrapper = mount(LauncherSearchers, { props: { modelValue: two } });
+		await buttonLabeled(wrapper, 'views.launcher.searchers.add').trigger('click');
+		expect(lastModel(wrapper).default).toBe('a');
+	});
+
 	test('el default se ubica en su fila sin distinguir mayúsculas', async () => {
 		const model: Model = {
 			default: 'g',
@@ -337,7 +417,8 @@ describe('LauncherSearchers: el default sigue al buscador', () => {
 		};
 		const wrapper = mount(LauncherSearchers, { props: { modelValue: model } });
 		await type(fieldsOf(wrapper, 0)[0], 'b');
-		expect(lastModel(wrapper).default).toBe('nada');
+		// No hay fila marcada: el default no sigue el renombre (ni se lo lleva la fila `b`).
+		expect(lastModel(wrapper).default).toBe('');
 	});
 
 	test('quitar la segunda fila con el bang del default repetido no recalcula el default', async () => {
