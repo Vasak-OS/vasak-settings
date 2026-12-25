@@ -63,18 +63,42 @@ export const DEFAULT_CLIPBOARD_SETTINGS: ClipboardSettings = {
 	retentionDays: DEFAULT_RETENTION_DAYS,
 };
 
-/** Un entero no negativo, o `undefined` si el valor no lo es (como `as_u64` del escritorio). */
+/**
+ * El tope exclusivo de un `u64`: el escritorio lee estas claves con `as_u64`, que
+ * devuelve `None` para un valor por encima de `u64::MAX` y cae a su default. Un
+ * número `>= 2^64` (y `Infinity`, que no es `< 2^64`) no es un `u64`, así que acá
+ * tampoco se acepta: si no, Ajustes mostraría un valor que el escritorio descarta.
+ */
+const U64_EXCLUSIVE_MAX = 2 ** 64;
+
+/** Un entero en el rango de `u64`, o `undefined` si el valor no lo es (como `as_u64`). */
 function asCount(value: unknown): number | undefined {
-	return typeof value === 'number' && Number.isInteger(value) && value >= 0 ? value : undefined;
+	return typeof value === 'number' &&
+		Number.isInteger(value) &&
+		value >= 0 &&
+		value < U64_EXCLUSIVE_MAX
+		? value
+		: undefined;
 }
 
-/** Acota la cantidad al rango que acepta el escritorio: `[MIN, MAX]`. */
+/**
+ * Acota la cantidad al rango que acepta el escritorio: `[MIN, MAX]`. Un valor no
+ * finito (`NaN`, `Infinity`) no es acotable: cae al default, para no escribir en
+ * disco algo que el escritorio descartaría al releer.
+ */
 export function clampRetentionCount(count: number): number {
+	if (!Number.isFinite(count)) return DEFAULT_RETENTION_COUNT;
 	return Math.min(Math.max(Math.trunc(count), MIN_RETENTION_COUNT), MAX_RETENTION_COUNT);
 }
 
-/** Acota los días a no negativos; no hay tope de tiempo. */
+/**
+ * Acota los días a no negativos; no hay tope de tiempo. Un valor no finito cae al
+ * default: `retentionDays` no tiene máximo en la UI, así que un número enorme
+ * puede llegar como `Infinity`, y escribirlo dejaría el archivo con un valor que
+ * el escritorio (y la propia lectura) descartan en silencio.
+ */
 export function clampRetentionDays(days: number): number {
+	if (!Number.isFinite(days)) return DEFAULT_RETENTION_DAYS;
 	return Math.max(Math.trunc(days), MIN_RETENTION_DAYS);
 }
 

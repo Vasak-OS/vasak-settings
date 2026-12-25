@@ -51,8 +51,15 @@ const retentionDisabled = computed(() => !props.loaded || props.saving || !props
 const controlsDisabled = computed(() => !props.loaded || props.saving);
 
 /**
- * Cada control escribe con `v-model`; como el guardado es del padre, se lee de
- * las props y cada cambio se avisa por su evento en vez de mutar la prop.
+ * Cada control se lee de las props y avisa su cambio por evento en vez de mutar
+ * la prop, porque el guardado es del padre.
+ *
+ * Los numéricos guardan en el evento `change` del `NumberField` (al confirmar la
+ * edición), no en `update:modelValue` (que el campo emite en **cada tecla**, con
+ * el valor sin acotar). Guardar por tecla pondría `saving` en true y
+ * deshabilitaría el campo a mitad de tipeo —escribir «100» sobre «25» guardaría
+ * «1» y cortaría la escritura—; `change` entrega el valor ya acotado una sola
+ * vez. El interruptor sí avisa por `update:modelValue`: es un único acto.
  */
 const persist = computed({
 	get: () => props.settings.persist,
@@ -76,10 +83,12 @@ const retentionDays = computed({
 		<div class="flex flex-col gap-4">
 			<AlertMessage tone="warning">{{ t('views.clipboard.unencryptedWarning') }}</AlertMessage>
 
+			<!-- Sin `control-id`: `SwitchToggle` es un `<button role="switch">` que no
+			     expone una prop `id`, así que un `for` apuntaría a nada. Su `label` ya
+			     le da nombre accesible (aria-label en el botón). -->
 			<SettingRow
 				:label="t('views.clipboard.persist')"
 				:description="t('views.clipboard.persistHint')"
-				control-id="clipboard-persist"
 			>
 				<SwitchToggle
 					:label="t('views.clipboard.persist')"
@@ -104,7 +113,7 @@ const retentionDays = computed({
 					:step="1"
 					:disabled="retentionDisabled"
 					:aria-label="t('views.clipboard.retentionCount')"
-					@update:model-value="(value: number) => (retentionCount = value)"
+					@change="(value: number) => (retentionCount = value)"
 				/>
 			</SettingRow>
 
@@ -122,7 +131,7 @@ const retentionDays = computed({
 					:step="1"
 					:disabled="retentionDisabled"
 					:aria-label="t('views.clipboard.retentionDays')"
-					@update:model-value="(value: number) => (retentionDays = value)"
+					@change="(value: number) => (retentionDays = value)"
 				/>
 			</SettingRow>
 		</div>
