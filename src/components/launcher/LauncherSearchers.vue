@@ -50,7 +50,7 @@ watch(
 	() => props.modelValue,
 	(web) => {
 		const marked = web.searchers[defaultIndex.value]?.bang;
-		if (marked !== undefined && marked.toLowerCase() === web.default.toLowerCase()) return;
+		if (marked?.toLowerCase() === web.default.toLowerCase()) return;
 		defaultIndex.value =
 			web.default === ''
 				? -1
