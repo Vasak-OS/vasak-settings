@@ -1186,6 +1186,35 @@ views:
       add: Agregar fragmento
       remove: Quitar
       empty: Todavía no hay fragmentos. Agregá uno para empezar.
+    searchers:
+      title: Buscadores web
+      description: >-
+        Los buscadores que abre el lanzador al escribir una búsqueda. Cada uno
+        con su bang —lo que se escribe tras «!»—, un nombre y la URL.
+      markerHint: >-
+        En la URL, poné «%s» donde va lo que buscás: el lanzador lo reemplaza por
+        la consulta. Por ejemplo, https://example.com/buscar?q=%s
+      bangLabel: Bang
+      bangPlaceholder: 'bang, p. ej. g'
+      nameLabel: Nombre
+      namePlaceholder: Nombre del buscador
+      urlLabel: URL
+      urlPlaceholder: 'https://example.com/buscar?q=%s'
+      preview: 'Así queda:'
+      add: Agregar buscador
+      remove: Quitar
+      empty: >-
+        Todavía no hay buscadores. Agregá uno para empezar; si guardás sin
+        ninguno, vuelven los de fábrica la próxima vez que abrís el lanzador.
+      invalidOnSave: Hay un buscador con un error; corregilo antes de guardar.
+      defaultLabel: Buscador por defecto
+      defaultHint: Atiende lo que buscás sin escribir un bang.
+      errors:
+        empty: Completá este campo.
+        whitespace: El bang no puede llevar espacios.
+        duplicate: Ya hay otro buscador con este bang.
+        scheme: La URL tiene que empezar con http:// o https://
+        marker: Falta «%s» en la URL, donde va la consulta.
   startMenu:
     title: Menú de inicio
     description: Qué forma tiene el menú del escritorio y qué muestra.
