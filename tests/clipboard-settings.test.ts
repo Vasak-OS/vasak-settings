@@ -130,6 +130,26 @@ describe('valores no finitos', () => {
 	});
 });
 
+describe('días finitos fuera del rango u64', () => {
+	test('acotar un valor finito >= 2^64 cae al default; uno dentro del rango pasa', () => {
+		expect(clampRetentionDays(1e20)).toBe(30);
+		expect(clampRetentionDays(2 ** 64)).toBe(30);
+		expect(clampRetentionDays(2 ** 63)).toBe(2 ** 63);
+	});
+
+	test('no se escribe un valor de días fuera del rango u64', () => {
+		const config: Record<string, unknown> = {};
+		writeClipboardSettings(config, { persist: true, retentionCount: 10, retentionDays: 1e20 });
+		expect(config.clipboard).toEqual({ persist: true, retentionCount: 10, retentionDays: 30 });
+	});
+
+	test('lo que se escribe para 1e20 días se lee igual: escribir y leer coinciden', () => {
+		const config: Record<string, unknown> = {};
+		writeClipboardSettings(config, { persist: true, retentionCount: 10, retentionDays: 1e20 });
+		expect(readClipboardSettings(config).retentionDays).toBe(30);
+	});
+});
+
 describe('escribir los ajustes del portapapeles', () => {
 	test('crea la sección si no existe', () => {
 		const config: Record<string, unknown> = {};
