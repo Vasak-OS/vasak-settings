@@ -10,7 +10,7 @@ import { flushPromises, mount, type VueWrapper } from '@vue/test-utils';
 import LauncherSearchers from '../src/components/launcher/LauncherSearchers.vue';
 import type { LauncherWeb as Model } from '../src/utils/config-values';
 import LauncherView from '../src/views/LauncherView.vue';
-import { type FakeBackend, fakeBackend, textsOf } from './screen-time-backend';
+import { type FakeBackend, fakeBackend, textsOf, WRITE_CONFIG } from './screen-time-backend';
 
 const PREFIXES = {
 	shell: '$',
@@ -229,6 +229,88 @@ describe('LauncherSearchers: el default sigue al buscador', () => {
 		expect(lastModel(single)).toEqual({ default: '', searchers: [] });
 	});
 
+	test('el selector del default no ofrece un buscador con el bang bueno y la url rota', () => {
+		const wrapper = mount(LauncherSearchers, {
+			props: {
+				modelValue: {
+					default: 'a',
+					searchers: [
+						{ bang: 'a', name: 'A', url: 'https://a.test/%s' },
+						{ bang: 'sinmarca', name: 'S', url: 'https://s.test/' },
+						{ bang: 'ftp', name: 'F', url: 'ftp://f.test/%s' },
+						{ bang: 'vacia', name: 'V', url: '' },
+						{ bang: 'b', name: 'B', url: 'https://b.test/%s' },
+					],
+				},
+			},
+		});
+		expect(wrapper.findComponent(SelectField).props('options')).toEqual([
+			{ value: 'a', label: 'A (!a)' },
+			{ value: 'b', label: 'B (!b)' },
+		]);
+	});
+
+	test('quitar el default salta las filas de url rota y elige la primera entera', async () => {
+		const model: Model = {
+			default: 'a',
+			searchers: [
+				{ bang: 'a', name: 'A', url: 'https://a.test/%s' },
+				{ bang: 'roto', name: 'R', url: 'https://r.test/' },
+				{ bang: 'ftp', name: 'F', url: 'ftp://f.test/%s' },
+				{ bang: 'ok', name: 'OK', url: 'https://ok.test/%s' },
+			],
+		};
+		const wrapper = mount(LauncherSearchers, { props: { modelValue: model } });
+		await buttonsLabeled(wrapper, 'views.launcher.searchers.remove')[0].trigger('click');
+		expect(lastModel(wrapper).default).toBe('ok');
+	});
+
+	test('quitar el default sin ninguna fila entera cae a la primera a secas', async () => {
+		const model: Model = {
+			default: 'a',
+			searchers: [
+				{ bang: 'a', name: 'A', url: 'https://a.test/%s' },
+				{ bang: 'roto', name: 'R', url: 'https://r.test/' },
+				{ bang: 'otro', name: 'O', url: 'nada' },
+			],
+		};
+		const wrapper = mount(LauncherSearchers, { props: { modelValue: model } });
+		await buttonsLabeled(wrapper, 'views.launcher.searchers.remove')[0].trigger('click');
+		expect(lastModel(wrapper).default).toBe('roto');
+	});
+
+	test('un renombre ambiguo no mueve el default: el bang viejo lo comparten dos filas', async () => {
+		const model: Model = {
+			default: 'g',
+			searchers: [
+				{ bang: 'g', name: 'A', url: 'https://a.test/%s' },
+				{ bang: 'd', name: 'B', url: 'https://b.test/%s' },
+			],
+		};
+		const wrapper = mount(LauncherSearchers, { props: { modelValue: model } });
+		// A: g → d. El default sigue a `d`.
+		await type(fieldsOf(wrapper, 0)[0], 'd');
+		expect(lastModel(wrapper).default).toBe('d');
+		// Ahora A=d y B=d: renombrar B d → e no mueve el default.
+		await wrapper.setProps({ modelValue: lastModel(wrapper) });
+		await type(fieldsOf(wrapper, 1)[0], 'e');
+		expect(lastModel(wrapper).default).toBe('d');
+		expect(lastModel(wrapper).searchers.map((x) => x.bang)).toEqual(['d', 'e']);
+	});
+
+	test('con el default vacío, renombrar otra fila no lo toma', async () => {
+		const model: Model = {
+			default: '',
+			searchers: [
+				{ bang: '', name: 'A', url: 'https://a.test/%s' },
+				{ bang: 'b', name: 'B', url: 'https://b.test/%s' },
+			],
+		};
+		const wrapper = mount(LauncherSearchers, { props: { modelValue: model } });
+		await type(fieldsOf(wrapper, 0)[0], 'nuevo');
+		expect(lastModel(wrapper).default).toBe('');
+	});
+
 	test('quitar otro buscador no toca el default, aunque no sea el primero', async () => {
 		const model: Model = {
 			default: 'b',
@@ -414,6 +496,45 @@ describe('LauncherView: los buscadores al cargar y al guardar', () => {
 			searchers: {},
 		});
 		expect(first).toBeDefined();
+	});
+
+	test('una edición durante la escritura no se guarda ni pasa a ser la base: queda pendiente', async () => {
+		const wrapper = await mountView();
+		const edited = (url: string) => ({
+			default: 'zz',
+			searchers: [
+				{ bang: 'aa', name: 'aa', url },
+				{ bang: 'zz', name: 'Zeta', url: 'https://z.test/?q=%s' },
+			],
+		});
+		await type(editor(wrapper).findAll('input')[2], 'https://a1.test/%s');
+
+		// Mientras se escribe, el usuario edita la web (borrador B).
+		const originalWrite = backend.handlers[WRITE_CONFIG];
+		let during = true;
+		backend.handlers[WRITE_CONFIG] = (args) => {
+			if (during) {
+				during = false;
+				editor(wrapper).vm.$emit('update:modelValue', edited('https://b1.test/%s'));
+			}
+			return originalWrite(args);
+		};
+		await apply(wrapper).trigger('click');
+		await flushPromises();
+
+		const first = (
+			backend.writes()[0].launcher as { web: { searchers: Record<string, { url: string }> } }
+		).web;
+		expect(first.searchers.aa.url).toBe('https://a1.test/%s');
+
+		// B quedó como cambio pendiente: un segundo Aplicar sin tocar nada la escribe.
+		await apply(wrapper).trigger('click');
+		await flushPromises();
+		expect(backend.writes()).toHaveLength(2);
+		const second = (
+			backend.writes()[1].launcher as { web: { searchers: Record<string, { url: string }> } }
+		).web;
+		expect(second.searchers.aa.url).toBe('https://b1.test/%s');
 	});
 
 	test('la web inválida se revalida tras la relectura: no escribe y avisa', async () => {
