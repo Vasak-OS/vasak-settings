@@ -95,8 +95,8 @@ describe('LauncherSearchers: el editor de la lista', () => {
 
 	test('quitar saca esa fila y deja las demás', async () => {
 		const wrapper = mount(LauncherSearchers, { props: { modelValue: two } });
-		await buttonsLabeled(wrapper, 'views.launcher.searchers.remove')[0].trigger('click');
-		expect(lastModel(wrapper)).toEqual({ default: 'a', searchers: [two.searchers[1]] });
+		await buttonsLabeled(wrapper, 'views.launcher.searchers.remove')[1].trigger('click');
+		expect(lastModel(wrapper)).toEqual({ default: 'a', searchers: [two.searchers[0]] });
 	});
 
 	test('una fila válida muestra la vista previa con la consulta de muestra codificada', () => {
@@ -159,6 +159,88 @@ describe('LauncherSearchers: el editor de la lista', () => {
 		const select = wrapper.findComponent(SelectField);
 		expect(select.props('options')).toEqual([{ value: 'a', label: 'A (!a)' }]);
 		expect(select.props('modelValue')).toBe('a');
+	});
+});
+
+describe('LauncherSearchers: el default sigue al buscador', () => {
+	test('renombrar el bang del buscador por defecto mueve el default al bang nuevo', async () => {
+		const wrapper = mount(LauncherSearchers, { props: { modelValue: two } });
+		await type(fieldsOf(wrapper, 0)[0], 'nuevo');
+		expect(lastModel(wrapper).default).toBe('nuevo');
+		expect(lastModel(wrapper).searchers[0].bang).toBe('nuevo');
+	});
+
+	test('renombrar otro buscador no toca el default', async () => {
+		const wrapper = mount(LauncherSearchers, { props: { modelValue: two } });
+		await type(fieldsOf(wrapper, 1)[0], 'otro');
+		expect(lastModel(wrapper).default).toBe('a');
+	});
+
+	test('editar el nombre o la url del buscador por defecto no mueve el default', async () => {
+		const wrapper = mount(LauncherSearchers, { props: { modelValue: two } });
+		await type(fieldsOf(wrapper, 0)[1], 'Otro nombre');
+		expect(lastModel(wrapper).default).toBe('a');
+		await type(fieldsOf(wrapper, 0)[2], 'https://z.test/%s');
+		expect(lastModel(wrapper).default).toBe('a');
+	});
+
+	test('quitar el buscador por defecto pasa el default al primer bang válido que queda', async () => {
+		const model: Model = {
+			default: 'a',
+			searchers: [
+				{ bang: 'a', name: 'A', url: 'https://a.test/%s' },
+				{ bang: 'b c', name: 'Roto', url: 'https://r.test/%s' },
+				{ bang: 'd', name: 'D', url: 'https://d.test/%s' },
+			],
+		};
+		const wrapper = mount(LauncherSearchers, { props: { modelValue: model } });
+		await buttonsLabeled(wrapper, 'views.launcher.searchers.remove')[0].trigger('click');
+		expect(lastModel(wrapper).default).toBe('d');
+		expect(lastModel(wrapper).searchers.map((s) => s.bang)).toEqual(['b c', 'd']);
+	});
+
+	test('quitar el default cuando sólo quedan rotos cae al primero, y sin ninguno a cadena vacía', async () => {
+		const broken: Model = {
+			default: 'a',
+			searchers: [
+				{ bang: 'a', name: 'A', url: 'https://a.test/%s' },
+				{ bang: '', name: 'Vacío', url: 'https://r.test/%s' },
+			],
+		};
+		const wrapper = mount(LauncherSearchers, { props: { modelValue: broken } });
+		await buttonsLabeled(wrapper, 'views.launcher.searchers.remove')[0].trigger('click');
+		expect(lastModel(wrapper).default).toBe('');
+
+		const spaced: Model = {
+			default: 'a',
+			searchers: [
+				{ bang: 'a', name: 'A', url: 'https://a.test/%s' },
+				{ bang: 'b c', name: 'Roto', url: 'https://r.test/%s' },
+			],
+		};
+		const second = mount(LauncherSearchers, { props: { modelValue: spaced } });
+		await buttonsLabeled(second, 'views.launcher.searchers.remove')[0].trigger('click');
+		expect(lastModel(second).default).toBe('b c');
+
+		const single = mount(LauncherSearchers, {
+			props: { modelValue: { default: 'a', searchers: [two.searchers[0]] } },
+		});
+		await buttonsLabeled(single, 'views.launcher.searchers.remove')[0].trigger('click');
+		expect(lastModel(single)).toEqual({ default: '', searchers: [] });
+	});
+
+	test('quitar otro buscador no toca el default, aunque no sea el primero', async () => {
+		const model: Model = {
+			default: 'b',
+			searchers: [
+				{ bang: 'a', name: 'A', url: 'https://a.test/%s' },
+				{ bang: 'b', name: 'B', url: 'https://b.test/%s' },
+				{ bang: 'c', name: 'C', url: 'https://c.test/%s' },
+			],
+		};
+		const wrapper = mount(LauncherSearchers, { props: { modelValue: model } });
+		await buttonsLabeled(wrapper, 'views.launcher.searchers.remove')[2].trigger('click');
+		expect(lastModel(wrapper).default).toBe('b');
 	});
 });
 
@@ -247,5 +329,111 @@ describe('LauncherView: los buscadores al cargar y al guardar', () => {
 		});
 		expect(launcher.prefixes).toEqual(PREFIXES);
 		expect(launcher.snippets).toEqual({ sal: 'Saludos' });
+	});
+
+	const webWritten = () =>
+		(backend.writes()[0]?.launcher as Record<string, unknown> | undefined)?.web;
+	const editor = (wrapper: VueWrapper) => wrapper.findComponent(LauncherSearchers);
+	const invalidMessage = (wrapper: VueWrapper) =>
+		textsOf('views.launcher.searchers.invalidOnSave').some((text) => wrapper.text().includes(text));
+
+	test('sin tocar la web, cambiar un prefijo y Aplicar deja launcher.web como estaba en el archivo', async () => {
+		const wrapper = await mountView();
+		const prefix = wrapper.findAll('input')[0];
+		await type(prefix, '%');
+		await apply(wrapper).trigger('click');
+		await flushPromises();
+
+		expect(backend.writes()).toHaveLength(1);
+		// El objeto del archivo, no el normalizado del editor (que ordena y completa el nombre).
+		expect(webWritten()).toEqual(SAVED);
+	});
+
+	test('una url guardada sin %s no bloquea Aplicar mientras no se toque la web', async () => {
+		backend.restore();
+		const stored = { default: 'x', searchers: { x: { name: 'X', url: 'https://x.test/?q=' } } };
+		backend = fakeBackend({ launcher: { prefixes: PREFIXES, web: stored } });
+		const wrapper = await mountView();
+		expect(apply(wrapper).attributes('disabled')).toBeUndefined();
+
+		await apply(wrapper).trigger('click');
+		await flushPromises();
+		expect(backend.writes()).toHaveLength(1);
+		expect(webWritten()).toEqual(stored);
+	});
+
+	test('editar la web a algo inválido bloquea Aplicar, y volver a lo cargado lo libera', async () => {
+		backend.restore();
+		backend = fakeBackend({
+			launcher: {
+				prefixes: PREFIXES,
+				web: { default: 'x', searchers: { x: { name: 'X', url: 'https://x.test/?q=' } } },
+			},
+		});
+		const wrapper = await mountView();
+		const url = editor(wrapper).findAll('input')[2];
+		await type(url, 'ftp://x.test/%s');
+		expect(apply(wrapper).attributes('disabled')).toBeDefined();
+		await type(url, 'https://x.test/?q=');
+		expect(apply(wrapper).attributes('disabled')).toBeUndefined();
+	});
+
+	test('editar la web con algo válido y Aplicar escribe el borrador', async () => {
+		const wrapper = await mountView();
+		await type(editor(wrapper).findAll('input')[2], 'https://nuevo.test/?q=%s');
+		await apply(wrapper).trigger('click');
+		await flushPromises();
+
+		expect(webWritten()).toEqual({
+			default: 'zz',
+			searchers: {
+				aa: { name: 'aa', url: 'https://nuevo.test/?q=%s' },
+				zz: { name: 'Zeta', url: 'https://z.test/?q=%s' },
+			},
+		});
+		expect(invalidMessage(wrapper)).toBe(false);
+	});
+
+	test('un segundo Aplicar sin volver a tocar la web no la reescribe', async () => {
+		const wrapper = await mountView();
+		await type(editor(wrapper).findAll('input')[2], 'https://nuevo.test/?q=%s');
+		await apply(wrapper).trigger('click');
+		await flushPromises();
+		const first = structuredClone(webWritten());
+
+		// Alguien (el lanzador, otra pantalla) cambia la sección en el archivo.
+		const config = backend.config();
+		(config.launcher as Record<string, unknown>).web = { default: 'ajeno', searchers: {} };
+		await type(wrapper.findAll('input')[0], '%');
+		await apply(wrapper).trigger('click');
+		await flushPromises();
+
+		expect(backend.writes()).toHaveLength(2);
+		expect((backend.writes()[1].launcher as Record<string, unknown>).web).toEqual({
+			default: 'ajeno',
+			searchers: {},
+		});
+		expect(first).toBeDefined();
+	});
+
+	test('la web inválida se revalida tras la relectura: no escribe y avisa', async () => {
+		const wrapper = await mountView();
+		await type(editor(wrapper).findAll('input')[2], 'https://nuevo.test/?q=%s');
+		expect(apply(wrapper).attributes('disabled')).toBeUndefined();
+
+		// Entre el `await readConfig()` y la escritura, la web pasa a inválida.
+		const original = backend.handlers['plugin:config-manager|read_config'];
+		backend.handlers['plugin:config-manager|read_config'] = (args) => {
+			editor(wrapper).vm.$emit('update:modelValue', {
+				default: 'zz',
+				searchers: [{ bang: 'aa', name: 'aa', url: 'sin-esquema' }],
+			});
+			return original(args);
+		};
+		await apply(wrapper).trigger('click');
+		await flushPromises();
+
+		expect(backend.writes()).toHaveLength(0);
+		expect(invalidMessage(wrapper)).toBe(true);
 	});
 });

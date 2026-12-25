@@ -5,6 +5,7 @@ import {
 	encodeSearchQuery,
 	type LauncherWeb,
 	launcherSearchersHaveErrors,
+	launcherWebEquals,
 	readLauncherDefault,
 	readLauncherSearchers,
 	readLauncherWeb,
@@ -359,5 +360,47 @@ describe('resolveSearchTemplate (igual que `armar_url` del lanzador)', () => {
 	test('una consulta que es %s no se vuelve a expandir', () => {
 		expect(resolveSearchTemplate('https://x.test/?q=%s', '%s')).toBe('https://x.test/?q=%25s');
 		expect(resolveSearchTemplate('https://x.test/%s/%s', '%s')).toBe('https://x.test/%25s/%25s');
+	});
+});
+
+describe('launcherWebEquals', () => {
+	const base = (): LauncherWeb => ({
+		default: 'a',
+		searchers: [
+			{ bang: 'a', name: 'A', url: 'https://a.test/%s' },
+			{ bang: 'b', name: 'B', url: 'https://b.test/%s' },
+		],
+	});
+
+	test('dos configuraciones con el mismo contenido son iguales', () => {
+		expect(launcherWebEquals(base(), base())).toBe(true);
+		expect(launcherWebEquals({ default: '', searchers: [] }, { default: '', searchers: [] })).toBe(
+			true
+		);
+	});
+
+	test('un default distinto las separa', () => {
+		expect(launcherWebEquals(base(), { ...base(), default: 'b' })).toBe(false);
+	});
+
+	test('una longitud distinta las separa, en los dos sentidos', () => {
+		const shorter = base();
+		shorter.searchers.pop();
+		expect(launcherWebEquals(base(), shorter)).toBe(false);
+		expect(launcherWebEquals(shorter, base())).toBe(false);
+	});
+
+	test('el mismo contenido en otro orden no es igual', () => {
+		const swapped = base();
+		swapped.searchers.reverse();
+		expect(launcherWebEquals(base(), swapped)).toBe(false);
+	});
+
+	test('cambiar un solo campo (bang, nombre o url) las separa', () => {
+		for (const field of ['bang', 'name', 'url'] as const) {
+			const other = base();
+			other.searchers[1][field] = `${other.searchers[1][field]}x`;
+			expect(launcherWebEquals(base(), other)).toBe(false);
+		}
 	});
 });

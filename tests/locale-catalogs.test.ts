@@ -556,6 +556,7 @@ describe('los buscadores web del lanzador', () => {
 		'add',
 		'remove',
 		'empty',
+		'invalidOnSave',
 		'defaultLabel',
 		'defaultHint',
 		'errors.empty',
