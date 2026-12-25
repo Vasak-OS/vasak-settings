@@ -123,7 +123,7 @@ function preview(url: string): string {
 								:spellcheck="false"
 								@update:model-value="(value: string) => setField(index, 'bang', value)"
 							/>
-							<p v-if="issues[index]?.bang" class="text-xs text-tx-danger">
+							<p v-if="issues[index]?.bang" class="text-xs text-status-error">
 								{{ issueText(issues[index]?.bang) }}
 							</p>
 						</div>
@@ -151,7 +151,7 @@ function preview(url: string): string {
 							:spellcheck="false"
 							@update:model-value="(value: string) => setField(index, 'url', value)"
 						/>
-						<p v-if="issues[index]?.url" class="text-xs text-tx-danger">
+						<p v-if="issues[index]?.url" class="text-xs text-status-error">
 							{{ issueText(issues[index]?.url) }}
 						</p>
 						<p
