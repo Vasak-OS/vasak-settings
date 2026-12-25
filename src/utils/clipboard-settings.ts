@@ -92,13 +92,16 @@ export function clampRetentionCount(count: number): number {
 }
 
 /**
- * Acota los días a no negativos; no hay tope de tiempo. Un valor no finito cae al
- * default: `retentionDays` no tiene máximo en la UI, así que un número enorme
- * puede llegar como `Infinity`, y escribirlo dejaría el archivo con un valor que
- * el escritorio (y la propia lectura) descartan en silencio.
+ * Acota los días a no negativos; no hay tope de tiempo, salvo el rango de un
+ * `u64`. Un valor no finito o `>= 2^64` cae al default: `retentionDays` no tiene
+ * máximo en la UI, así que un número enorme (p. ej. `1e20`, finito pero fuera del
+ * `u64`) puede llegar hasta acá, y escribirlo dejaría el archivo con un valor que
+ * el escritorio y la propia lectura (`asCount`) descartan en silencio. A
+ * diferencia de `retentionCount`, que ya queda acotado por [`MAX_RETENTION_COUNT`],
+ * los días necesitan este techo para que escribir y leer coincidan.
  */
 export function clampRetentionDays(days: number): number {
-	if (!Number.isFinite(days)) return DEFAULT_RETENTION_DAYS;
+	if (!Number.isFinite(days) || days >= U64_EXCLUSIVE_MAX) return DEFAULT_RETENTION_DAYS;
 	return Math.max(Math.trunc(days), MIN_RETENTION_DAYS);
 }
 
