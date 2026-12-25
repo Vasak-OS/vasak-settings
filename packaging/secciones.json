@@ -55,6 +55,26 @@
 		}
 	},
 	{
+		"id": "clipboard",
+		"icono": "edit-paste",
+		"nombres": {
+			"es": "Portapapeles",
+			"en": "Clipboard"
+		},
+		"palabras": {
+			"es": [
+				"copiar",
+				"pegar",
+				"historial"
+			],
+			"en": [
+				"copy",
+				"paste",
+				"history"
+			]
+		}
+	},
+	{
 		"id": "appearance-theme",
 		"icono": "preferences-theme",
 		"nombres": {

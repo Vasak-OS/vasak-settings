@@ -107,6 +107,10 @@ export const PALABRAS: Record<string, Record<(typeof IDIOMAS)[number], string[]>
 		// «default» no va: ya está en el nombre.
 		en: ['browser', 'open with'],
 	},
+	clipboard: {
+		es: ['copiar', 'pegar', 'historial'],
+		en: ['copy', 'paste', 'history'],
+	},
 	'appearance-theme': {
 		es: ['colores', 'modo oscuro', 'modo claro'],
 		en: ['colors', 'dark mode', 'light mode'],

@@ -39,6 +39,7 @@ sidebar:
     shortcuts: Shortcuts
     defaultApps: Default applications
     launcher: Launcher
+    clipboard: Clipboard
     appearanceTheme: Theme
     appearanceFonts: Fonts
     appearanceCursor: Cursor
@@ -1212,6 +1213,21 @@ views:
         duplicate: Another searcher already uses this bang.
         scheme: The URL must start with http:// or https://
         marker: The «%s» marker is missing from the URL, where the query goes.
+  clipboard:
+    title: Clipboard
+    description: Whether the desktop clipboard history is kept across restarts, and how much is kept.
+    section: History
+    sectionHint: The desktop remembers what you copy so you can paste it again.
+    unencryptedWarning: >-
+      History is stored unencrypted in your home folder: any program running as
+      your user can read it. Leave it off if you copy passwords or other
+      sensitive data.
+    persist: Keep the history
+    persistHint: Keep the clipboard history across restarts. When off, it is cleared on sign-out.
+    retentionCount: Entries to keep
+    retentionCountHint: How many unpinned entries are stored. The oldest are dropped; pinned entries don't count.
+    retentionDays: Maximum age (days)
+    retentionDaysHint: Entries older than this are removed. 0 = no time limit.
   startMenu:
     title: Start menu
     description: What shape the desktop menu has and what it shows.

@@ -20,6 +20,11 @@ const routes = [
 		component: () => import('@/views/LauncherView.vue'),
 	},
 	{
+		path: '/clipboard',
+		name: 'clipboard',
+		component: () => import('@/views/ClipboardView.vue'),
+	},
+	{
 		path: '/appearance-theme',
 		name: 'appearance-theme',
 		component: () => import('@/views/AppearanceThemeView.vue'),
