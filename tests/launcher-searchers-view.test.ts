@@ -298,6 +298,62 @@ describe('LauncherSearchers: el default sigue al buscador', () => {
 		expect(lastModel(wrapper).searchers.map((x) => x.bang)).toEqual(['d', 'e']);
 	});
 
+	test('caso inverso: renombrar la fila del default cuando su bang está duplicado la sigue', async () => {
+		const model: Model = {
+			default: 'g',
+			searchers: [
+				{ bang: 'g', name: 'A', url: 'https://a.test/%s' },
+				{ bang: 'd', name: 'B', url: 'https://b.test/%s' },
+			],
+		};
+		const wrapper = mount(LauncherSearchers, { props: { modelValue: model } });
+		// 1) A: g → d. El default sigue a A: A=d, B=d, default=d.
+		await type(fieldsOf(wrapper, 0)[0], 'd');
+		expect(lastModel(wrapper).default).toBe('d');
+		await wrapper.setProps({ modelValue: lastModel(wrapper) });
+		// 2) A: d → e. El default sigue a A (la primera fila con `d`), no se queda en `d`.
+		await type(fieldsOf(wrapper, 0)[0], 'e');
+		expect(lastModel(wrapper).default).toBe('e');
+		expect(lastModel(wrapper).searchers.map((x) => x.bang)).toEqual(['e', 'd']);
+	});
+
+	test('el default se ubica en su fila sin distinguir mayúsculas', async () => {
+		const model: Model = {
+			default: 'g',
+			searchers: [
+				{ bang: 'x', name: 'X', url: 'https://x.test/%s' },
+				{ bang: 'G', name: 'G', url: 'https://g.test/%s' },
+			],
+		};
+		const wrapper = mount(LauncherSearchers, { props: { modelValue: model } });
+		await type(fieldsOf(wrapper, 1)[0], 'h');
+		expect(lastModel(wrapper).default).toBe('h');
+	});
+
+	test('un default que no coincide con ninguna fila no sigue ningún renombre', async () => {
+		const model: Model = {
+			default: 'nada',
+			searchers: [{ bang: 'a', name: 'A', url: 'https://a.test/%s' }],
+		};
+		const wrapper = mount(LauncherSearchers, { props: { modelValue: model } });
+		await type(fieldsOf(wrapper, 0)[0], 'b');
+		expect(lastModel(wrapper).default).toBe('nada');
+	});
+
+	test('quitar la segunda fila con el bang del default repetido no recalcula el default', async () => {
+		const model: Model = {
+			default: 'd',
+			searchers: [
+				{ bang: 'z', name: 'Z', url: 'https://z.test/%s' },
+				{ bang: 'd', name: 'A', url: 'https://a.test/%s' },
+				{ bang: 'd', name: 'B', url: 'https://b.test/%s' },
+			],
+		};
+		const wrapper = mount(LauncherSearchers, { props: { modelValue: model } });
+		await buttonsLabeled(wrapper, 'views.launcher.searchers.remove')[2].trigger('click');
+		expect(lastModel(wrapper).default).toBe('d');
+	});
+
 	test('con el default vacío, renombrar otra fila no lo toma', async () => {
 		const model: Model = {
 			default: '',
