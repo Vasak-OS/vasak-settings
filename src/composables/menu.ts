@@ -39,6 +39,11 @@ export function categoriasDelMenu(t: Traductor): SidebarCategory[] {
 					label: t('sidebar.items.launcher'),
 					icon: 'system-search',
 				},
+				{
+					id: 'clipboard',
+					label: t('sidebar.items.clipboard'),
+					icon: 'edit-paste',
+				},
 			],
 		},
 		{

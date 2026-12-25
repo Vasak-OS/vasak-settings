@@ -39,6 +39,7 @@ sidebar:
     shortcuts: Atajos
     defaultApps: Aplicaciones por defecto
     launcher: Lanzador
+    clipboard: Portapapeles
     appearanceTheme: Tema
     appearanceFonts: Fuentes
     appearanceCursor: Cursor
@@ -1215,6 +1216,21 @@ views:
         duplicate: Ya hay otro buscador con este bang.
         scheme: La URL tiene que empezar con http:// o https://
         marker: Falta «%s» en la URL, donde va la consulta.
+  clipboard:
+    title: Portapapeles
+    description: Si el historial del portapapeles del escritorio se guarda entre reinicios, y cuánto se conserva.
+    section: Historial
+    sectionHint: El escritorio recuerda lo que vas copiando para que puedas volver a pegarlo.
+    unencryptedWarning: >-
+      El historial se guarda sin cifrar en tu carpeta personal: cualquier
+      programa que corra con tu usuario puede leerlo. Dejalo apagado si copiás
+      contraseñas u otros datos sensibles.
+    persist: Guardar el historial
+    persistHint: Conservá el historial del portapapeles entre reinicios. Si está apagado, se borra al cerrar sesión.
+    retentionCount: Entradas a conservar
+    retentionCountHint: Cuántas entradas no fijadas se guardan. Las más viejas se van borrando; las fijadas no cuentan.
+    retentionDays: Antigüedad máxima (días)
+    retentionDaysHint: Las entradas más viejas que esto se borran. 0 = sin límite de tiempo.
   startMenu:
     title: Menú de inicio
     description: Qué forma tiene el menú del escritorio y qué muestra.

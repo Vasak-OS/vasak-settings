@@ -1,7 +1,7 @@
 {
 	"name": "vasak-settings",
 	"private": true,
-	"version": "0.81.0",
+	"version": "0.82.0",
 	"type": "module",
 	"scripts": {
 		"dev": "bunx --bun vite",
@@ -28,7 +28,7 @@
 		"@vasakgroup/plugin-vsk-contextual-menu": "^2.0.4",
 		"@vasakgroup/plugin-vsk-journal": "^2.0.2",
 		"@vasakgroup/tauri-plugin-i18n": "^2.3.2",
-		"@vasakgroup/vue-libvasak": "^2.24.1",
+		"@vasakgroup/vue-libvasak": "^2.26.0",
 		"path": "^0.12.7",
 		"pinia": "^3.0.4",
 		"url": "^0.11.4",
