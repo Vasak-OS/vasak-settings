@@ -1387,6 +1387,26 @@ export function launcherSearchersHaveErrors(issues: SearcherIssues[]): boolean {
 }
 
 /**
+ * Dos configuraciones web son iguales campo a campo (mismo default, misma lista
+ * en el mismo orden). Sirve para que la vista escriba `launcher.web` sólo cuando
+ * el usuario la tocó: si no cambió, no se la pisa y queda en el archivo tal cual
+ * estaba —incluso lo que la lectura normaliza o descarta—.
+ */
+export function launcherWebEquals(a: LauncherWeb, b: LauncherWeb): boolean {
+	if (a.default !== b.default) return false;
+	if (a.searchers.length !== b.searchers.length) return false;
+	return a.searchers.every((searcher, index) => {
+		const other = b.searchers[index];
+		return (
+			other !== undefined &&
+			searcher.bang === other.bang &&
+			searcher.name === other.name &&
+			searcher.url === other.url
+		);
+	});
+}
+
+/**
  * Codifica la consulta como el lanzador (`codificar` en `web.rs`): lo «sin
  * reservar» (`A-Za-z0-9-._~`) queda, el espacio va como `%20` y todo lo demás en
  * porcentaje byte a byte en hexadecimal mayúsculo. A mano, no con

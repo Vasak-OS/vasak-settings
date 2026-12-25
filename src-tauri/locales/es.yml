@@ -1203,7 +1203,10 @@ views:
       preview: 'Así queda:'
       add: Agregar buscador
       remove: Quitar
-      empty: Todavía no hay buscadores. Agregá uno para empezar.
+      empty: >-
+        Todavía no hay buscadores. Agregá uno para empezar; si guardás sin
+        ninguno, vuelven los de fábrica la próxima vez que abrís el lanzador.
+      invalidOnSave: Hay un buscador con un error; corregilo antes de guardar.
       defaultLabel: Buscador por defecto
       defaultHint: Atiende lo que buscás sin escribir un bang.
       errors:

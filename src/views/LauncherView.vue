@@ -33,6 +33,7 @@ import {
 	type LauncherSnippets as LauncherSnippetsModel,
 	type LauncherWeb as LauncherWebModel,
 	launcherSearchersHaveErrors,
+	launcherWebEquals,
 	readLauncherPrefixes,
 	readLauncherSnippets,
 	readLauncherWeb,
@@ -58,14 +59,32 @@ const web = ref<LauncherWebModel>({
 	default: DEFAULT_LAUNCHER_WEB.default,
 	searchers: DEFAULT_LAUNCHER_WEB.searchers.map((searcher) => ({ ...searcher })),
 });
+// La config web tal como se cargó, para no reescribirla si el usuario no la
+// tocó: guardar un cambio de prefijo o de fragmento no debe pisar los buscadores
+// guardados con el borrador normalizado del editor.
+const loadedWeb = ref<LauncherWebModel | null>(null);
 
-// Con algún buscador roto (bang vacío, repetido, URL sin http(s) o sin `%s`) no
-// se habilita Aplicar: guardar lo escribiría y el lanzador saltearía lo malo,
-// que no es lo que el usuario ve en pantalla. El resto de las secciones no
-// bloquea; sólo los buscadores validan antes de guardar.
-const searchersInvalid = computed(() =>
+function cloneWeb(value: LauncherWebModel): LauncherWebModel {
+	return {
+		default: value.default,
+		searchers: value.searchers.map((searcher) => ({ ...searcher })),
+	};
+}
+
+/** El usuario editó la sección web (difiere de lo que se cargó). */
+const webChanged = computed(
+	() => loadedWeb.value !== null && !launcherWebEquals(web.value, loadedWeb.value)
+);
+
+/** Hay un buscador roto en una edición web real (bang vacío/repetido, URL sin http(s) o sin `%s`). */
+const webHasErrors = computed(() =>
 	launcherSearchersHaveErrors(validateLauncherSearchers(web.value.searchers))
 );
+
+// Sólo se bloquea Aplicar por un buscador roto cuando el usuario **editó** la
+// sección web: un error que ya venía en el archivo (p. ej. una URL sin `%s`) no
+// debe trabar guardar un cambio de prefijo o de fragmento que no toca la web.
+const searchersInvalid = computed(() => webChanged.value && webHasErrors.value);
 
 onMounted(async () => {
 	try {
@@ -75,6 +94,7 @@ onMounted(async () => {
 		prefixes.value = readLauncherPrefixes(vskConfig);
 		snippets.value = readLauncherSnippets(vskConfig);
 		web.value = readLauncherWeb(vskConfig);
+		loadedWeb.value = cloneWeb(web.value);
 		// Sólo con la carga hecha se habilita Aplicar: si falla, el formulario
 		// se queda con los de fábrica y escribirlos pisaría los prefijos reales.
 		loaded.value = true;
@@ -98,10 +118,26 @@ const saveConfig = async () => {
 		const latest = await readConfig();
 		if (!latest) throw new Error('configuración no disponible');
 
+		// Se revalida el mismo borrador que se va a escribir, no sólo lo que había
+		// al apretar Aplicar: entre el `await` de la relectura y la escritura el
+		// usuario pudo dejar un buscador roto, y no debe guardarse.
+		if (webChanged.value && webHasErrors.value) {
+			error.value = t('views.launcher.searchers.invalidOnSave');
+			return;
+		}
+
 		writeLauncherPrefixes(latest as unknown as Record<string, unknown>, prefixes.value);
 		writeLauncherSnippets(latest as unknown as Record<string, unknown>, snippets.value);
-		writeLauncherWeb(latest as unknown as Record<string, unknown>, web.value);
+		// La sección web se escribe sólo si el usuario la tocó: si no, se deja en
+		// el archivo tal como estaba (la relectura fresca la conserva), sin pisarla
+		// con el borrador normalizado del editor.
+		if (webChanged.value) {
+			writeLauncherWeb(latest as unknown as Record<string, unknown>, web.value);
+		}
 		await writeConfig(latest);
+		// Lo guardado pasa a ser la nueva base: un segundo Aplicar no reescribe la
+		// web si no se la volvió a tocar.
+		loadedWeb.value = cloneWeb(web.value);
 
 		// El lanzador relee los prefijos en su próxima sesión: un cambio vale la
 		// vez siguiente que se abre, como las secciones de la configuración.

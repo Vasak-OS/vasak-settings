@@ -1200,7 +1200,10 @@ views:
       preview: 'Result:'
       add: Add searcher
       remove: Remove
-      empty: No searchers yet. Add one to get started.
+      empty: >-
+        No searchers yet. Add one to get started; saving with none restores the
+        factory searchers the next time you open the launcher.
+      invalidOnSave: A searcher has an error; fix it before saving.
       defaultLabel: Default searcher
       defaultHint: Handles what you search without typing a bang.
       errors:

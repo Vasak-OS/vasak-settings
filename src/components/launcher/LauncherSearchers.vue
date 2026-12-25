@@ -62,13 +62,24 @@ function emitWeb(web: LauncherWeb) {
 	emit('update:modelValue', web);
 }
 
+/** El primer bang válido de una lista, o el primero a secas, o cadena vacía. */
+function firstDefault(searchers: typeof props.modelValue.searchers): string {
+	const issues = validateLauncherSearchers(searchers);
+	const valido = searchers.find(
+		(searcher, i) => issues[i]?.bang === undefined && searcher.bang.trim() !== ''
+	);
+	return valido?.bang ?? searchers[0]?.bang ?? '';
+}
+
 function setField(index: number, field: 'bang' | 'name' | 'url', value: string) {
-	emitWeb({
-		...props.modelValue,
-		searchers: props.modelValue.searchers.map((searcher, i) =>
-			i === index ? { ...searcher, [field]: value } : searcher
-		),
-	});
+	const searchers = props.modelValue.searchers.map((searcher, i) =>
+		i === index ? { ...searcher, [field]: value } : searcher
+	);
+	// Al renombrar el bang del buscador por defecto, el default lo sigue: si no,
+	// quedaría apuntando a un bang que ya no existe y la lectura caería a otro.
+	let def = props.modelValue.default;
+	if (field === 'bang' && props.modelValue.searchers[index]?.bang === def) def = value;
+	emitWeb({ default: def, searchers });
 }
 
 function setDefault(value: string) {
@@ -83,10 +94,12 @@ function add() {
 }
 
 function remove(index: number) {
-	emitWeb({
-		...props.modelValue,
-		searchers: props.modelValue.searchers.filter((_, i) => i !== index),
-	});
+	const searchers = props.modelValue.searchers.filter((_, i) => i !== index);
+	// Al quitar el buscador por defecto, se elige otro válido de los que quedan
+	// (o cadena vacía si no queda ninguno), para que el default no quede colgado.
+	let def = props.modelValue.default;
+	if (props.modelValue.searchers[index]?.bang === def) def = firstDefault(searchers);
+	emitWeb({ default: def, searchers });
 }
 
 /** La vista previa de una entrada, con una consulta de muestra codificada. */
