@@ -79,6 +79,21 @@ describe('leer los ajustes del portapapeles', () => {
 	});
 });
 
+describe('el tope de un u64', () => {
+	test('retentionCount y retentionDays de 2^64 o más caen al default, como as_u64', () => {
+		expect(readClipboardSettings(clip({ retentionCount: 2 ** 64 })).retentionCount).toBe(25);
+		expect(readClipboardSettings(clip({ retentionDays: 2 ** 64 })).retentionDays).toBe(30);
+		expect(readClipboardSettings(clip({ retentionCount: 2 ** 70 })).retentionCount).toBe(25);
+		expect(
+			readClipboardSettings(clip({ retentionDays: Number.POSITIVE_INFINITY })).retentionDays
+		).toBe(30);
+	});
+
+	test('un entero por debajo de 2^64 sigue valiendo (los días no tienen tope)', () => {
+		expect(readClipboardSettings(clip({ retentionDays: 2 ** 53 })).retentionDays).toBe(2 ** 53);
+	});
+});
+
 describe('acotar la retención', () => {
 	test('la cantidad queda en [1, 10000] y se trunca a entero', () => {
 		expect(clampRetentionCount(0)).toBe(1);
@@ -93,6 +108,25 @@ describe('acotar la retención', () => {
 		expect(clampRetentionDays(0)).toBe(0);
 		expect(clampRetentionDays(90)).toBe(90);
 		expect(clampRetentionDays(4.7)).toBe(4);
+	});
+});
+
+describe('valores no finitos', () => {
+	test('acotar un valor no finito cae al default', () => {
+		expect(clampRetentionDays(Number.POSITIVE_INFINITY)).toBe(30);
+		expect(clampRetentionDays(Number.NaN)).toBe(30);
+		expect(clampRetentionCount(Number.NaN)).toBe(25);
+		expect(clampRetentionCount(Number.POSITIVE_INFINITY)).toBe(25);
+	});
+
+	test('no se escribe Infinity ni NaN en el archivo', () => {
+		const config: Record<string, unknown> = {};
+		writeClipboardSettings(config, {
+			persist: true,
+			retentionCount: Number.NaN,
+			retentionDays: Number.POSITIVE_INFINITY,
+		});
+		expect(config.clipboard).toEqual({ persist: true, retentionCount: 25, retentionDays: 30 });
 	});
 });
 
