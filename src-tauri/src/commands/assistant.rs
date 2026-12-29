@@ -3028,6 +3028,35 @@ mod tests {
     }
 
     #[test]
+    fn la_respuesta_de_8_bools_leida_como_9_es_un_desajuste_de_firma_real() {
+        // Lo que responde un demonio viejo a `GetScope` (firma `bbbbbbbbasasas`),
+        // deserializado como lo hace `get_assistant_scope` con la tupla nueva: el
+        // error es el que selecciona el reintento con la forma vieja.
+        let old_body: OldScopeTuple = (
+            true,
+            false,
+            false,
+            true,
+            true,
+            false,
+            true,
+            false,
+            vec!["/r".into()],
+            vec!["h.com".into()],
+            vec!["u.service".into()],
+        );
+        let reply = zbus5::message::Message::method_call("/", "X")
+            .unwrap()
+            .build(&old_body)
+            .unwrap();
+        let error: zbus5::Error = reply.body().deserialize::<ScopeTuple>().unwrap_err();
+        assert!(is_signature_mismatch(&error), "{error:?}");
+        assert!(!is_unknown_method(&error), "{error:?}");
+        // Y la forma vieja sí entra, que es el reintento.
+        assert!(reply.body().deserialize::<OldScopeTuple>().is_ok());
+    }
+
+    #[test]
     fn los_errores_propios_del_demonio_y_el_metodo_desconocido_no_son_desajuste() {
         for name in [
             format!("{ERROR_PREFIX}InvalidArgs"),
