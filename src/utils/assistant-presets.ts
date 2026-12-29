@@ -97,7 +97,7 @@ export const ASSISTANT_PRESETS: readonly AssistantPreset[] = [
 		id: 'freeai',
 		label: 'FreeAI',
 		url: 'https://www.freeai.com/api/v1',
-		model: 'auto/coding:free',
+		model: 'auto/chat:free',
 		icon: GENERIC_PRESET_ICON,
 	}),
 	// Entra con el login web de Claude (`ant auth login`), sin clave.
