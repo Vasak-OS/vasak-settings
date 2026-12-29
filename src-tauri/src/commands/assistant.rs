@@ -1019,6 +1019,22 @@ type ScopeTuple = (
     Vec<String>,
 );
 
+/// La respuesta de `GetScope` de un demonio viejo, anterior a `share_diagnostics`
+/// (firma `bbbbbbbbasasas`): ocho booleanos y tres listas, sin el noveno booleano.
+type OldScopeTuple = (
+    bool,
+    bool,
+    bool,
+    bool,
+    bool,
+    bool,
+    bool,
+    bool,
+    Vec<String>,
+    Vec<String>,
+    Vec<String>,
+);
+
 /// Un [`AssistantScope`] como la tupla de `SetScope`, en el orden del contrato.
 /// Pura y testeable (a diferencia de [`set_assistant_scope`], que necesita el bus):
 /// ancla el orden exacto en que cada campo entra en la tupla.
@@ -1072,12 +1088,51 @@ fn scope_from_reply(reply: ScopeTuple) -> AssistantScope {
     }
 }
 
+/// La respuesta de `GetScope` de un demonio viejo (8 booleanos) como
+/// [`AssistantScope`]. Inserta `share_diagnostics = false` —ese demonio no lo
+/// informa— y delega en [`scope_from_reply`] para no duplicar el mapeo de campos
+/// ni el orden de las listas.
+fn scope_from_old_reply(reply: OldScopeTuple) -> AssistantScope {
+    let (
+        share_memory,
+        share_mail,
+        share_calendar,
+        share_contacts,
+        share_files,
+        share_logs,
+        logs_allow_system,
+        share_status,
+        files_roots,
+        web_allowed_hosts,
+        logs_allowed_units,
+    ) = reply;
+    scope_from_reply((
+        share_memory,
+        share_mail,
+        share_calendar,
+        share_contacts,
+        share_files,
+        share_logs,
+        logs_allow_system,
+        share_status,
+        false,
+        files_roots,
+        web_allowed_hosts,
+        logs_allowed_units,
+    ))
+}
+
 /// Guarda el alcance fino por D-Bus (`SetScope`, firma `bbbbbbbbbasasas`). Devuelve
 /// `true` si el demonio lo guardó y `false` si es viejo y no tiene el método
 /// (`UnknownMethod`): ahí la ventana cae a escribir `vasak.conf`, como antes. El
 /// método es nuevo, así que se detecta por [`is_unknown_method`] y no por
 /// [`is_signature_mismatch`]. Un `AccessDenied` u otro error del demonio no se
 /// traga: se devuelve como error.
+///
+/// A diferencia de la lectura ([`get_assistant_scope`]), aquí no hay reintento con
+/// la firma vieja de 8 campos: contra un demonio anterior a `share_diagnostics`,
+/// guardar con la firma nueva falla y así queda (sólo la lectura se vuelve
+/// resiliente a una instalación mixta).
 #[tauri::command]
 pub async fn set_assistant_scope(scope: AssistantScope) -> Result<bool, String> {
     let body = scope_body(scope);
@@ -1093,10 +1148,27 @@ pub async fn set_assistant_scope(scope: AssistantScope) -> Result<bool, String> 
 
 /// El alcance guardado en el demonio. `None` si el servicio instalado todavía no
 /// tiene `GetScope` (la ventana lee entonces `vasak.conf`).
+///
+/// Se lee primero la tupla nueva de 9 booleanos. Un demonio viejo (una instalación
+/// mixta: settings nuevo, asistente anterior a `share_diagnostics`) responde 8
+/// booleanos, que no entran en la tupla nueva al deserializar y dan un desajuste de
+/// firma ([`is_signature_mismatch`]): ahí se **reintenta leyendo 8 campos** y
+/// `share_diagnostics` queda apagado. Sin el reintento, el error vacía el alcance en
+/// la ventana y apaga todos los toggles de «Compartir».
 #[tauri::command]
 pub async fn get_assistant_scope() -> Result<Option<AssistantScope>, String> {
+    // Primero la tupla nueva de 9 booleanos.
     match assistant_call::<_, ScopeTuple>("GetScope", None, &()).await? {
-        Ok(reply) => Ok(Some(scope_from_reply(reply))),
+        Ok(reply) => return Ok(Some(scope_from_reply(reply))),
+        Err(e) if is_unknown_method(&e) => return Ok(None),
+        // Demonio viejo: responde 8 booleanos. Cae al reintento de abajo.
+        Err(e) if is_signature_mismatch(&e) => {}
+        Err(e) => return Err(describe(&e)),
+    }
+
+    // Reintento leyendo la 8-tupla vieja; `share_diagnostics` vuelve apagado.
+    match assistant_call::<_, OldScopeTuple>("GetScope", None, &()).await? {
+        Ok(reply) => Ok(Some(scope_from_old_reply(reply))),
         Err(e) if is_unknown_method(&e) => Ok(None),
         Err(e) => Err(describe(&e)),
     }
