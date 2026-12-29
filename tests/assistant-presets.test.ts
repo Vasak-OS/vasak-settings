@@ -66,7 +66,7 @@ describe('el catálogo de presets', () => {
 		const freeai = preset('freeai');
 		expect(freeai.label).toBe('FreeAI');
 		expect(freeai.url).toBe('https://www.freeai.com/api/v1');
-		expect(freeai.model).toBe('auto/coding:free');
+		expect(freeai.model).toBe('auto/chat:free');
 		expect(freeai.enabled).toBe(true);
 		expect(freeai.backend).toBe('openai');
 		expect(freeai.auth).toBe('key');
