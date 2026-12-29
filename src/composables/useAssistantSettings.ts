@@ -261,6 +261,8 @@ export interface AssistantSettings {
 	/** Cambia un dato compartido con el proveedor remoto y guarda el alcance. */
 	saveSharing: (key: SharingKey, value: boolean) => Promise<void>;
 	toggleMemory: (enabled: boolean) => Promise<void>;
+	/** Enciende la memoria; si el servicio está apagado, lo enciende antes y espera a que esté listo. */
+	enableMemory: () => Promise<void>;
 	/** Pide confirmación; no borra. */
 	clearMemory: () => void;
 	cancelClear: () => void;
@@ -269,6 +271,9 @@ export interface AssistantSettings {
 }
 
 const SAVED_MS = 3000;
+/** Cuánto se espera a que el servicio recién encendido conteste: 10 intentos de medio segundo. */
+const SERVICE_READY_TRIES = 10;
+const SERVICE_READY_DELAY_MS = 500;
 
 const isCloud = (draft: ModelDraft): boolean => draft.remote && !isLoopbackHost(draft.url);
 
@@ -829,6 +834,33 @@ export function useAssistantSettings(
 		});
 	};
 
+	/**
+	 * Una sola acción: con el servicio apagado lo enciende, espera a que el demonio
+	 * conteste el estado de la memoria y recién ahí la habilita. `busy` queda
+	 * puesto todo el tiempo. Si el servicio no llega a estar listo, no habilita nada.
+	 */
+	const enableMemory = async () => {
+		if (busy.value) return;
+		if (unit.value?.active && memoryStatus.value) return toggleMemory(true);
+		await run(messages.errorMemory, async () => {
+			if (!unit.value?.active) {
+				unit.value = await deps.setEnabled(true);
+				await loadDaemon();
+			}
+			for (let i = 0; i < SERVICE_READY_TRIES && !(unit.value?.active && memoryStatus.value); i++) {
+				await new Promise((resolve) => setTimeout(resolve, SERVICE_READY_DELAY_MS));
+				unit.value = await deps.unitState();
+				await loadDaemon();
+			}
+			if (!(unit.value?.active && memoryStatus.value)) throw new Error(messages.errorService(''));
+			try {
+				await deps.setMemoryEnabled(true);
+			} finally {
+				await refreshMemory();
+			}
+		});
+	};
+
 	const clearMemory = () => {
 		confirmingClear.value = true;
 	};
@@ -902,6 +934,7 @@ export function useAssistantSettings(
 		addLogUnit,
 		removeLogUnit,
 		toggleMemory,
+		enableMemory,
 		clearMemory,
 		cancelClear,
 		confirmClear,

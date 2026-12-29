@@ -93,6 +93,13 @@ export const ASSISTANT_PRESETS: readonly AssistantPreset[] = [
 		model: 'meta-llama/llama-3.3-70b-instruct:free',
 		icon: GENERIC_PRESET_ICON,
 	}),
+	preset({
+		id: 'freeai',
+		label: 'FreeAI',
+		url: 'https://www.freeai.com/api/v1',
+		model: 'auto/coding:free',
+		icon: GENERIC_PRESET_ICON,
+	}),
 	// Entra con el login web de Claude (`ant auth login`), sin clave.
 	preset({
 		id: 'anthropic',

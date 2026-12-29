@@ -368,6 +368,7 @@ views:
       readError: "No se pudo leer el estado de la memoria: {0}"
       unsupported: "No disponible: actualizá vasak-assistant"
       needsService: Encendé el asistente para usar la memoria.
+      turnsOnService: Al encenderla también se enciende el asistente.
       size: "Ocupa {0}"
       error: "No se pudo cambiar la memoria: {0}"
       confirmTitle: ¿Borrar la memoria?
