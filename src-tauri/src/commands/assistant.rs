@@ -2141,6 +2141,46 @@ mod tests {
     }
 
     #[test]
+    fn share_diagnostics_viaja_en_la_novena_posicion_del_cuerpo_de_setscope() {
+        for valor in [true, false] {
+            // Vecinos con el valor contrario: `share_status` (8.ª) y la primera
+            // lista (10.ª) delatan un cruce.
+            let cuerpo = super::scope_body(AssistantScope {
+                share_status: !valor,
+                share_diagnostics: valor,
+                ..alcance_por_posicion()
+            });
+            assert_eq!(cuerpo.7, !valor, "share_status");
+            assert_eq!(cuerpo.8, valor, "share_diagnostics");
+            assert_eq!(cuerpo.9, vec!["/r".to_string()], "files_roots");
+        }
+    }
+
+    #[test]
+    fn share_diagnostics_vuelve_de_la_novena_posicion_de_getscope() {
+        for valor in [true, false] {
+            let reply: super::ScopeTuple = (
+                false,
+                false,
+                false,
+                false,
+                false,
+                false,
+                false,
+                !valor,
+                valor,
+                vec!["/r".into()],
+                vec![],
+                vec![],
+            );
+            let alcance = super::scope_from_reply(reply);
+            assert_eq!(alcance.share_diagnostics, valor);
+            assert_eq!(alcance.share_status, !valor);
+            assert_eq!(alcance.files_roots, vec!["/r".to_string()]);
+        }
+    }
+
+    #[test]
     fn la_respuesta_de_getscope_pone_cada_posicion_en_su_campo() {
         let reply: super::ScopeTuple = (
             true,

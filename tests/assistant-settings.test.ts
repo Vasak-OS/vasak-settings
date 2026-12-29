@@ -1692,6 +1692,7 @@ describe('useAssistantSettings: alcance fino por D-Bus', () => {
 		'shareFiles',
 		'shareLogs',
 		'shareStatus',
+		'shareDiagnostics',
 	] as const)(
 		'encender %s llama a setScope con ese campo y conserva el resto del alcance',
 		async (key) => {
@@ -1735,6 +1736,22 @@ describe('useAssistantSettings: alcance fino por D-Bus', () => {
 		await s.refresh();
 		expect(s.sharing.value.shareStatus).toBe(true);
 		await s.saveSharing('shareStatus', false);
+		expect(f.scopeCalls[0].shareStatus).toBe(false);
+		expect(f.scopeCalls[0].logsAllowSystem).toBe(true);
+	});
+
+	test('el diagnóstico del sistema se carga del alcance y se apaga sin pisar el estado ni el resto', async () => {
+		const f = fake(
+			{},
+			ACTIVE,
+			withScope({ shareDiagnostics: true, shareStatus: false, logsAllowSystem: true })
+		);
+		const s = useAssistantSettings(MESSAGES, f.deps);
+		await s.refresh();
+		expect(s.sharing.value.shareDiagnostics).toBe(true);
+		expect(s.sharing.value.shareStatus).toBe(false);
+		await s.saveSharing('shareDiagnostics', false);
+		expect(f.scopeCalls[0].shareDiagnostics).toBe(false);
 		expect(f.scopeCalls[0].shareStatus).toBe(false);
 		expect(f.scopeCalls[0].logsAllowSystem).toBe(true);
 	});

@@ -152,6 +152,21 @@ describe('assistant.service: alcance fino', () => {
 		expect((await getAssistantScope())?.shareStatus).toBe(true);
 	});
 
+	test('`shareDiagnostics` viaja a `set_assistant_scope` y vuelve de `get_assistant_scope` sin tocar `shareStatus`', async () => {
+		backend.handlers.get_assistant_scope = () => ({
+			...SCOPE,
+			shareStatus: false,
+			shareDiagnostics: true,
+		});
+		await setAssistantScope({ ...SCOPE, shareStatus: false, shareDiagnostics: true });
+		const sent = backend.calls[0].args as { scope: typeof SCOPE };
+		expect(sent.scope.shareDiagnostics).toBe(true);
+		expect(sent.scope.shareStatus).toBe(false);
+		const back = await getAssistantScope();
+		expect(back?.shareDiagnostics).toBe(true);
+		expect(back?.shareStatus).toBe(false);
+	});
+
 	test('`false` de guardar y `null` de leer pasan tal cual (demonio viejo)', async () => {
 		backend.handlers.set_assistant_scope = () => false;
 		backend.handlers.get_assistant_scope = () => null;

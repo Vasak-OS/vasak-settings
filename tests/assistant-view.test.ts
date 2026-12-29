@@ -618,6 +618,19 @@ describe('«Compartir con el proveedor remoto» en la pantalla', () => {
 		expect(backend.writes()).toEqual([]);
 	});
 
+	test('el interruptor «Diagnóstico del sistema» figura en «Compartir» y guarda shareDiagnostics', async () => {
+		const wrapper = await mountView({ scope: SCOPE });
+		const label = textsOf('views.assistant.sharing.items.shareDiagnostics.label');
+		expect(label.length).toBeGreaterThan(0);
+		expect(label.some((text) => wrapper.text().includes(text))).toBe(true);
+		const switches = sharingSwitches(wrapper);
+		expect(switches[7].attributes('aria-checked')).toBe('false');
+		await switches[7].trigger('click');
+		await flushPromises();
+		expect(scopeState).toEqual({ ...SCOPE, shareDiagnostics: true });
+		expect(backend.writes()).toEqual([]);
+	});
+
 	test('con un demonio viejo avisa «no disponible» y deshabilita los interruptores', async () => {
 		const wrapper = await mountView({ scope: null });
 		expect(unsupportedShown(wrapper)).toBe(true);
