@@ -93,6 +93,7 @@ function fake(
 		shareLogs: false,
 		logsAllowSystem: false,
 		shareStatus: false,
+		shareDiagnostics: false,
 		logsAllowedUnits: [],
 		filesRoots: Array.isArray(section.lince_files_roots)
 			? (section.lince_files_roots as string[])
@@ -1647,12 +1648,25 @@ describe('useAssistantSettings: alcance fino por D-Bus', () => {
 			shareLogs: false,
 			logsAllowSystem: false,
 			shareStatus: false,
+			shareDiagnostics: false,
 			logsAllowedUnits: [],
 			filesRoots: [],
 			webAllowedHosts: [],
 			...scope,
 		}),
 	});
+
+	/** Como `withScope`, pero lo guardado por `setScope` es lo que el demonio devuelve después: así se ve el estado mostrado. */
+	const withPersistedScope = (f: ReturnType<typeof fake>, initial: Partial<AssistantScope>) => {
+		const read = withScope(initial).getScope as () => Promise<AssistantScope>;
+		let state: AssistantScope | undefined;
+		const setScope = f.deps.setScope;
+		f.deps.getScope = async () => structuredClone(state ?? (await read()));
+		f.deps.setScope = async (next) => {
+			state = structuredClone(next);
+			return setScope(next);
+		};
+	};
 
 	test('el alcance leído del demonio pisa las listas de vasak.conf', async () => {
 		const f = fake(
@@ -1678,6 +1692,7 @@ describe('useAssistantSettings: alcance fino por D-Bus', () => {
 			shareFiles: true,
 			shareLogs: false,
 			shareStatus: false,
+			shareDiagnostics: false,
 		});
 	});
 
@@ -1689,6 +1704,7 @@ describe('useAssistantSettings: alcance fino por D-Bus', () => {
 		'shareFiles',
 		'shareLogs',
 		'shareStatus',
+		'shareDiagnostics',
 	] as const)(
 		'encender %s llama a setScope con ese campo y conserva el resto del alcance',
 		async (key) => {
@@ -1714,6 +1730,7 @@ describe('useAssistantSettings: alcance fino por D-Bus', () => {
 				shareLogs: false,
 				logsAllowSystem: false,
 				shareStatus: false,
+				shareDiagnostics: false,
 				logsAllowedUnits: [],
 				filesRoots: ['/a'],
 				webAllowedHosts: ['a.com'],
@@ -1726,11 +1743,27 @@ describe('useAssistantSettings: alcance fino por D-Bus', () => {
 	);
 
 	test('el estado del sistema se carga del alcance y se enciende sin pisar el resto', async () => {
-		const f = fake({}, ACTIVE, withScope({ shareStatus: true, logsAllowSystem: true }));
+		const f = fake({}, ACTIVE);
+		withPersistedScope(f, { shareStatus: true, logsAllowSystem: true });
 		const s = useAssistantSettings(MESSAGES, f.deps);
 		await s.refresh();
 		expect(s.sharing.value.shareStatus).toBe(true);
 		await s.saveSharing('shareStatus', false);
+		expect(s.sharing.value.shareStatus).toBe(false);
+		expect(f.scopeCalls[0].shareStatus).toBe(false);
+		expect(f.scopeCalls[0].logsAllowSystem).toBe(true);
+	});
+
+	test('el diagnóstico del sistema se carga del alcance y se apaga sin pisar el estado ni el resto', async () => {
+		const f = fake({}, ACTIVE);
+		withPersistedScope(f, { shareDiagnostics: true, shareStatus: false, logsAllowSystem: true });
+		const s = useAssistantSettings(MESSAGES, f.deps);
+		await s.refresh();
+		expect(s.sharing.value.shareDiagnostics).toBe(true);
+		expect(s.sharing.value.shareStatus).toBe(false);
+		await s.saveSharing('shareDiagnostics', false);
+		expect(s.sharing.value.shareDiagnostics).toBe(false);
+		expect(f.scopeCalls[0].shareDiagnostics).toBe(false);
 		expect(f.scopeCalls[0].shareStatus).toBe(false);
 		expect(f.scopeCalls[0].logsAllowSystem).toBe(true);
 	});
@@ -1770,6 +1803,7 @@ describe('useAssistantSettings: alcance fino por D-Bus', () => {
 				shareLogs: false,
 				logsAllowSystem: false,
 				shareStatus: false,
+				shareDiagnostics: false,
 				logsAllowedUnits: [],
 				filesRoots: ['/b'],
 				webAllowedHosts: ['a.com'],
@@ -1816,6 +1850,7 @@ describe('useAssistantSettings: alcance fino por D-Bus', () => {
 			shareLogs: true,
 			logsAllowSystem: true,
 			shareStatus: false,
+			shareDiagnostics: false,
 			logsAllowedUnits: ['a.service', 'user@1000.service'],
 		};
 
@@ -1863,6 +1898,7 @@ describe('useAssistantSettings: alcance fino por D-Bus', () => {
 					shareLogs: true,
 					logsAllowSystem: true,
 					shareStatus: false,
+					shareDiagnostics: false,
 					logsAllowedUnits: ['a.service'],
 					filesRoots: ['/a'],
 					webAllowedHosts: ['a.com'],
@@ -1958,6 +1994,7 @@ describe('useAssistantSettings: alcance fino por D-Bus', () => {
 				shareFiles: false,
 				shareLogs: false,
 				shareStatus: false,
+				shareDiagnostics: false,
 			});
 			expect(s.config.value.filesRoots).toEqual(['/vieja']);
 			expect(s.config.value.webAllowedHosts).toEqual(['vieja.com']);

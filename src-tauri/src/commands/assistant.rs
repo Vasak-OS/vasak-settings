@@ -77,7 +77,7 @@ pub struct AssistantProvider {
 /// El alcance fino del asistente tal cual lo guarda el demonio (`scope.json`):
 /// qué datos comparte con un proveedor remoto, las carpetas y sitios que puede
 /// leer, y el alcance de los logs (si lee el journal del sistema y qué unidades).
-/// Mismo orden que la firma D-Bus `bbbbbbbbasasas`.
+/// Mismo orden que la firma D-Bus `bbbbbbbbbasasas`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AssistantScope {
@@ -94,6 +94,9 @@ pub struct AssistantScope {
     /// Si el estado del sistema se envía a un proveedor remoto
     /// (`share_status_with_remote`).
     pub share_status: bool,
+    /// Si la salud del sistema (unidades fallidas y crashes, con rutas de
+    /// ejecutables) se envía a un proveedor remoto (`share_diagnostics_with_remote`).
+    pub share_diagnostics: bool,
     pub files_roots: Vec<String>,
     pub web_allowed_hosts: Vec<String>,
     /// Las unidades a las que se acota la consulta de logs; vacío = journal de
@@ -1000,8 +1003,25 @@ pub async fn get_assistant_provider() -> Result<Option<AssistantProvider>, Strin
 }
 
 /// El cuerpo de `SetScope` y la respuesta de `GetScope`, en el orden del contrato
-/// D-Bus del demonio (firma `bbbbbbbbasasas`): ocho booleanos y tres listas.
+/// D-Bus del demonio (firma `bbbbbbbbbasasas`): nueve booleanos y tres listas.
 type ScopeTuple = (
+    bool,
+    bool,
+    bool,
+    bool,
+    bool,
+    bool,
+    bool,
+    bool,
+    bool,
+    Vec<String>,
+    Vec<String>,
+    Vec<String>,
+);
+
+/// La respuesta de `GetScope` de un demonio viejo, anterior a `share_diagnostics`
+/// (firma `bbbbbbbbasasas`): ocho booleanos y tres listas, sin el noveno booleano.
+type OldScopeTuple = (
     bool,
     bool,
     bool,
@@ -1028,6 +1048,7 @@ fn scope_body(scope: AssistantScope) -> ScopeTuple {
         scope.share_logs,
         scope.logs_allow_system,
         scope.share_status,
+        scope.share_diagnostics,
         scope.files_roots,
         scope.web_allowed_hosts,
         scope.logs_allowed_units,
@@ -1046,6 +1067,7 @@ fn scope_from_reply(reply: ScopeTuple) -> AssistantScope {
         share_logs,
         logs_allow_system,
         share_status,
+        share_diagnostics,
         files_roots,
         web_allowed_hosts,
         logs_allowed_units,
@@ -1059,18 +1081,58 @@ fn scope_from_reply(reply: ScopeTuple) -> AssistantScope {
         share_logs,
         logs_allow_system,
         share_status,
+        share_diagnostics,
         files_roots,
         web_allowed_hosts,
         logs_allowed_units,
     }
 }
 
-/// Guarda el alcance fino por D-Bus (`SetScope`, firma `bbbbbbbbasasas`). Devuelve
+/// La respuesta de `GetScope` de un demonio viejo (8 booleanos) como
+/// [`AssistantScope`]. Inserta `share_diagnostics = false` —ese demonio no lo
+/// informa— y delega en [`scope_from_reply`] para no duplicar el mapeo de campos
+/// ni el orden de las listas.
+fn scope_from_old_reply(reply: OldScopeTuple) -> AssistantScope {
+    let (
+        share_memory,
+        share_mail,
+        share_calendar,
+        share_contacts,
+        share_files,
+        share_logs,
+        logs_allow_system,
+        share_status,
+        files_roots,
+        web_allowed_hosts,
+        logs_allowed_units,
+    ) = reply;
+    scope_from_reply((
+        share_memory,
+        share_mail,
+        share_calendar,
+        share_contacts,
+        share_files,
+        share_logs,
+        logs_allow_system,
+        share_status,
+        false,
+        files_roots,
+        web_allowed_hosts,
+        logs_allowed_units,
+    ))
+}
+
+/// Guarda el alcance fino por D-Bus (`SetScope`, firma `bbbbbbbbbasasas`). Devuelve
 /// `true` si el demonio lo guardó y `false` si es viejo y no tiene el método
 /// (`UnknownMethod`): ahí la ventana cae a escribir `vasak.conf`, como antes. El
 /// método es nuevo, así que se detecta por [`is_unknown_method`] y no por
 /// [`is_signature_mismatch`]. Un `AccessDenied` u otro error del demonio no se
 /// traga: se devuelve como error.
+///
+/// A diferencia de la lectura ([`get_assistant_scope`]), aquí no hay reintento con
+/// la firma vieja de 8 campos: contra un demonio anterior a `share_diagnostics`,
+/// guardar con la firma nueva falla y así queda (sólo la lectura se vuelve
+/// resiliente a una instalación mixta).
 #[tauri::command]
 pub async fn set_assistant_scope(scope: AssistantScope) -> Result<bool, String> {
     let body = scope_body(scope);
@@ -1086,10 +1148,27 @@ pub async fn set_assistant_scope(scope: AssistantScope) -> Result<bool, String> 
 
 /// El alcance guardado en el demonio. `None` si el servicio instalado todavía no
 /// tiene `GetScope` (la ventana lee entonces `vasak.conf`).
+///
+/// Se lee primero la tupla nueva de 9 booleanos. Un demonio viejo (una instalación
+/// mixta: settings nuevo, asistente anterior a `share_diagnostics`) responde 8
+/// booleanos, que no entran en la tupla nueva al deserializar y dan un desajuste de
+/// firma ([`is_signature_mismatch`]): ahí se **reintenta leyendo 8 campos** y
+/// `share_diagnostics` queda apagado. Sin el reintento, el error vacía el alcance en
+/// la ventana y apaga todos los toggles de «Compartir».
 #[tauri::command]
 pub async fn get_assistant_scope() -> Result<Option<AssistantScope>, String> {
+    // Primero la tupla nueva de 9 booleanos.
     match assistant_call::<_, ScopeTuple>("GetScope", None, &()).await? {
-        Ok(reply) => Ok(Some(scope_from_reply(reply))),
+        Ok(reply) => return Ok(Some(scope_from_reply(reply))),
+        Err(e) if is_unknown_method(&e) => return Ok(None),
+        // Demonio viejo: responde 8 booleanos. Cae al reintento de abajo.
+        Err(e) if is_signature_mismatch(&e) => {}
+        Err(e) => return Err(describe(&e)),
+    }
+
+    // Reintento leyendo la 8-tupla vieja; `share_diagnostics` vuelve apagado.
+    match assistant_call::<_, OldScopeTuple>("GetScope", None, &()).await? {
+        Ok(reply) => Ok(Some(scope_from_old_reply(reply))),
         Err(e) if is_unknown_method(&e) => Ok(None),
         Err(e) => Err(describe(&e)),
     }
@@ -1964,6 +2043,7 @@ mod tests {
             share_logs: true,
             logs_allow_system: true,
             share_status: true,
+            share_diagnostics: true,
             files_roots: vec!["/a".into()],
             web_allowed_hosts: vec!["a.com".into()],
             logs_allowed_units: vec!["foo.service".into(), "user@1000.service".into()],
@@ -1980,6 +2060,7 @@ mod tests {
                 "shareLogs": true,
                 "logsAllowSystem": true,
                 "shareStatus": true,
+                "shareDiagnostics": true,
                 "filesRoots": ["/a"],
                 "webAllowedHosts": ["a.com"],
                 "logsAllowedUnits": ["foo.service", "user@1000.service"],
@@ -2003,6 +2084,7 @@ mod tests {
             "shareLogs": true,
             "logsAllowSystem": false,
             "shareStatus": true,
+            "shareDiagnostics": false,
             "filesRoots": [],
             "webAllowedHosts": [],
             "logsAllowedUnits": ["x.service"],
@@ -2015,8 +2097,9 @@ mod tests {
     }
 
     /// El cuerpo de `SetScope` y la respuesta de `GetScope`, en el orden del
-    /// contrato D-Bus del demonio: ocho booleanos y tres listas.
+    /// contrato D-Bus del demonio: nueve booleanos y tres listas.
     type CuerpoAlcance = (
+        bool,
         bool,
         bool,
         bool,
@@ -2034,7 +2117,7 @@ mod tests {
     fn la_firma_del_alcance_es_la_del_demonio_con_logs_y_estado() {
         assert_eq!(
             <CuerpoAlcance as Type>::SIGNATURE.to_string(),
-            "(bbbbbbbbasasas)"
+            "(bbbbbbbbbasasas)"
         );
     }
 
@@ -2052,6 +2135,7 @@ mod tests {
             true,
             false,
             true,
+            false,
             vec!["/raiz".into()],
             vec!["sitio.com".into()],
             vec!["unidad.service".into()],
@@ -2065,9 +2149,9 @@ mod tests {
         let firma = mensaje.body().signature().to_string();
         assert_eq!(
             firma.trim_matches(|c| c == '(' || c == ')'),
-            "bbbbbbbbasasas"
+            "bbbbbbbbbasasas"
         );
-        let (_, _, _, _, files, logs, sistema, estado, raices, sitios, unidades): CuerpoAlcance =
+        let (_, _, _, _, files, logs, sistema, estado, _diagnostico, raices, sitios, unidades): CuerpoAlcance =
             mensaje.body().deserialize().unwrap();
         assert!(files && logs && !sistema && estado);
         assert_eq!(raices, vec!["/raiz".to_string()]);
@@ -2085,6 +2169,7 @@ mod tests {
             share_logs: false,
             logs_allow_system: true,
             share_status: false,
+            share_diagnostics: true,
             files_roots: vec!["/r".into()],
             web_allowed_hosts: vec!["h.com".into()],
             logs_allowed_units: vec!["u.service".into()],
@@ -2102,10 +2187,11 @@ mod tests {
         assert!(!cuerpo.5, "share_logs");
         assert!(cuerpo.6, "logs_allow_system");
         assert!(!cuerpo.7, "share_status");
-        assert_eq!(cuerpo.8, vec!["/r".to_string()], "files_roots");
-        assert_eq!(cuerpo.9, vec!["h.com".to_string()], "web_allowed_hosts");
+        assert!(cuerpo.8, "share_diagnostics");
+        assert_eq!(cuerpo.9, vec!["/r".to_string()], "files_roots");
+        assert_eq!(cuerpo.10, vec!["h.com".to_string()], "web_allowed_hosts");
         assert_eq!(
-            cuerpo.10,
+            cuerpo.11,
             vec!["u.service".to_string()],
             "logs_allowed_units"
         );
@@ -2122,7 +2208,47 @@ mod tests {
         });
         assert!(!cuerpo.6, "logs_allow_system");
         assert!(cuerpo.7, "share_status");
-        assert_eq!(cuerpo.8, vec!["/r".to_string()], "files_roots");
+        assert_eq!(cuerpo.9, vec!["/r".to_string()], "files_roots");
+    }
+
+    #[test]
+    fn share_diagnostics_viaja_en_la_novena_posicion_del_cuerpo_de_setscope() {
+        for valor in [true, false] {
+            // Vecinos con el valor contrario: `share_status` (8.ª) y la primera
+            // lista (10.ª) delatan un cruce.
+            let cuerpo = super::scope_body(AssistantScope {
+                share_status: !valor,
+                share_diagnostics: valor,
+                ..alcance_por_posicion()
+            });
+            assert_eq!(cuerpo.7, !valor, "share_status");
+            assert_eq!(cuerpo.8, valor, "share_diagnostics");
+            assert_eq!(cuerpo.9, vec!["/r".to_string()], "files_roots");
+        }
+    }
+
+    #[test]
+    fn share_diagnostics_vuelve_de_la_novena_posicion_de_getscope() {
+        for valor in [true, false] {
+            let reply: super::ScopeTuple = (
+                false,
+                false,
+                false,
+                false,
+                false,
+                false,
+                false,
+                !valor,
+                valor,
+                vec!["/r".into()],
+                vec![],
+                vec![],
+            );
+            let alcance = super::scope_from_reply(reply);
+            assert_eq!(alcance.share_diagnostics, valor);
+            assert_eq!(alcance.share_status, !valor);
+            assert_eq!(alcance.files_roots, vec!["/r".to_string()]);
+        }
     }
 
     #[test]
@@ -2136,6 +2262,7 @@ mod tests {
             false,
             true,
             false,
+            true,
             vec!["/r".into()],
             vec!["h.com".into()],
             vec!["u.service".into()],
@@ -2154,6 +2281,7 @@ mod tests {
             false,
             false,
             true,
+            false,
             vec![],
             vec![],
             vec![],
@@ -2174,6 +2302,7 @@ mod tests {
             share_logs: true,
             logs_allow_system: false,
             share_status: true,
+            share_diagnostics: true,
             files_roots: vec!["/x".into(), "/y".into()],
             web_allowed_hosts: vec![],
             logs_allowed_units: vec!["a.service".into(), "b@1.service".into()],
@@ -2181,6 +2310,42 @@ mod tests {
         assert_eq!(
             super::scope_from_reply(super::scope_body(alcance.clone())),
             alcance
+        );
+    }
+
+    #[test]
+    fn la_respuesta_de_un_demonio_viejo_deja_el_diagnostico_apagado_y_cada_campo_en_su_lugar() {
+        // Patrón de bools sin simetría: un cruce entre vecinos cambia el resultado.
+        let reply: super::OldScopeTuple = (
+            true,
+            false,
+            false,
+            true,
+            true,
+            false,
+            true,
+            false,
+            vec!["/r1".into(), "/r2".into()],
+            vec!["h1.com".into(), "h2.com".into()],
+            vec!["u1.service".into(), "u2.service".into()],
+        );
+        let alcance = super::scope_from_old_reply(reply);
+        assert_eq!(
+            alcance,
+            AssistantScope {
+                share_memory: true,
+                share_mail: false,
+                share_calendar: false,
+                share_contacts: true,
+                share_files: true,
+                share_logs: false,
+                logs_allow_system: true,
+                share_status: false,
+                share_diagnostics: false,
+                files_roots: vec!["/r1".into(), "/r2".into()],
+                web_allowed_hosts: vec!["h1.com".into(), "h2.com".into()],
+                logs_allowed_units: vec!["u1.service".into(), "u2.service".into()],
+            }
         );
     }
 
@@ -2860,6 +3025,35 @@ mod tests {
             .body()
             .deserialize::<(String, String, String, bool)>()
             .is_ok());
+    }
+
+    #[test]
+    fn la_respuesta_de_8_bools_leida_como_9_es_un_desajuste_de_firma_real() {
+        // Lo que responde un demonio viejo a `GetScope` (firma `bbbbbbbbasasas`),
+        // deserializado como lo hace `get_assistant_scope` con la tupla nueva: el
+        // error es el que selecciona el reintento con la forma vieja.
+        let old_body: OldScopeTuple = (
+            true,
+            false,
+            false,
+            true,
+            true,
+            false,
+            true,
+            false,
+            vec!["/r".into()],
+            vec!["h.com".into()],
+            vec!["u.service".into()],
+        );
+        let reply = zbus5::message::Message::method_call("/", "X")
+            .unwrap()
+            .build(&old_body)
+            .unwrap();
+        let error: zbus5::Error = reply.body().deserialize::<ScopeTuple>().unwrap_err();
+        assert!(is_signature_mismatch(&error), "{error:?}");
+        assert!(!is_unknown_method(&error), "{error:?}");
+        // Y la forma vieja sí entra, que es el reintento.
+        assert!(reply.body().deserialize::<OldScopeTuple>().is_ok());
     }
 
     #[test]

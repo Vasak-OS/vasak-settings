@@ -322,6 +322,9 @@ views:
         shareStatus:
           label: Estado del sistema
           hint: "Cómo está tu equipo: CPU, memoria, batería, red y procesos."
+        shareDiagnostics:
+          label: Salud del sistema
+          hint: Las unidades que fallaron y los cierres inesperados recientes, con las rutas de los ejecutables; viene apagado.
     files:
       title: Carpetas que puede leer
       description: >-
