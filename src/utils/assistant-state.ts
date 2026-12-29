@@ -113,9 +113,12 @@ export function memoryRow(
 	return { state: 'ready', ...memory };
 }
 
-/** El interruptor: si no está disponible pero está encendida, igual se puede apagar. */
+/**
+ * El interruptor: si no está disponible pero está encendida, igual se puede apagar.
+ * Con el servicio instalado y apagado (`off`) también se puede: encender la memoria lo enciende.
+ */
 export const canToggleMemory = (row: MemoryRow): boolean =>
-	row.state === 'ready' && (row.available || row.enabled);
+	row.state === 'off' || (row.state === 'ready' && (row.available || row.enabled));
 
 /** «Borrar memoria»: hace falta que haya algo para borrar. */
 export const canClearMemory = (row: MemoryRow): boolean =>

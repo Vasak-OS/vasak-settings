@@ -23,7 +23,6 @@ import {
 	SettingRow,
 	SwitchRow,
 	TextInput,
-	ThemeIcon,
 } from '@vasakgroup/vue-libvasak';
 import { computed, onMounted, ref } from 'vue';
 import { useAssistantSettings } from '@/composables/useAssistantSettings';
@@ -33,12 +32,7 @@ import {
 	DEFAULT_URLS,
 	isLoopbackHost,
 } from '@/utils/assistant-config';
-import {
-	ASSISTANT_PRESETS,
-	type AssistantPreset,
-	GENERIC_PRESET_ICON,
-	presetForUrl,
-} from '@/utils/assistant-presets';
+import { ASSISTANT_PRESETS, type AssistantPreset, presetForUrl } from '@/utils/assistant-presets';
 import {
 	type ConsentRow,
 	canClearMemory,
@@ -103,6 +97,7 @@ const memoryHint = computed(() => {
 	if (memory.value.state === 'error')
 		return t('views.assistant.memory.readError').replace('{0}', () => memory.value.reason);
 	if (memory.value.state === 'unsupported') return t('views.assistant.memory.unsupported');
+	if (memory.value.state === 'off') return t('views.assistant.memory.turnsOnService');
 	if (memory.value.state !== 'ready') return t('views.assistant.memory.needsService');
 	return (!memory.value.available && memory.value.reason) || t('views.assistant.memory.hint');
 });
@@ -195,10 +190,19 @@ const cloudHost = (preset: AssistantPreset): string => {
 };
 const needsCloudNotice = (preset: AssistantPreset): boolean =>
 	preset.allowRemote && !isLoopbackHost(preset.url);
-const pickPreset = (preset: AssistantPreset) => {
-	if (!preset.enabled) return;
+const presetOptions = computed(() =>
+	ASSISTANT_PRESETS.map((preset) => ({
+		valor: preset.id,
+		etiqueta: preset.label,
+		detalle: cloudHost(preset),
+		disabled: !preset.enabled,
+	}))
+);
+const pickPreset = (id: string) => {
+	const preset = ASSISTANT_PRESETS.find((p) => p.id === id);
+	if (!preset?.enabled) return;
 	settings.keyDraft.value = '';
-	selected.value = selected.value?.id === preset.id ? null : preset;
+	selected.value = preset;
 };
 const applyPreset = async () => {
 	if (!selected.value) return;
@@ -297,41 +301,28 @@ onMounted(settings.refresh);
 						</span>
 					</AlertMessage>
 
-					<ul class="m-0 grid list-none grid-cols-1 gap-2 p-0 @md:grid-cols-2 @2xl:grid-cols-3">
-						<li v-for="preset in ASSISTANT_PRESETS" :key="preset.id" class="min-w-0">
-							<button
-								type="button"
-								class="flex min-h-12 w-full min-w-0 items-center gap-3 rounded-corner-m border border-ui-border bg-ui-surface/70 px-3 py-2 text-left shadow-surface-xs transition-colors hover:bg-ui-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ui-focus disabled:cursor-not-allowed disabled:opacity-60 disabled:hover:bg-ui-surface/70"
-								:class="selected?.id === preset.id || activePreset?.id === preset.id ? 'border-primary bg-primary/10' : ''"
-								:aria-pressed="selected?.id === preset.id"
-								:disabled="!preset.enabled || presetBusy"
-								@click="pickPreset(preset)"
-							>
-								<ThemeIcon
-									:name="preset.icon"
-									:fallbacks="[GENERIC_PRESET_ICON]"
-									:type="preset.iconType"
-									:size="20"
-								/>
-								<span class="min-w-0 flex-1 truncate text-sm font-medium">{{ preset.label }}</span>
-								<Badge
-									v-if="!preset.enabled"
-									tone="neutral"
-									:label="t('views.assistant.provider.comingSoon')"
-								/>
-								<Badge
-									v-else-if="savedPreset?.id === preset.id"
-									tone="warning"
-									:label="t('views.assistant.provider.savedPending')"
-								/>
-								<Badge
-									v-else-if="activePreset?.id === preset.id"
-									tone="success"
-									:label="t('views.assistant.provider.current')"
-								/>
-							</button>
-						</li>
-					</ul>
+					<div class="flex min-w-0 flex-wrap items-center gap-2">
+						<div class="min-w-0 flex-1">
+							<SearchSelect
+								:model-value="selected?.id ?? activePreset?.id ?? savedPreset?.id ?? ''"
+								:options="presetOptions"
+								:searchable="false"
+								:label="t('views.assistant.provider.title')"
+								:disabled="presetBusy"
+								@update:model-value="(id: string) => pickPreset(id)"
+							/>
+						</div>
+						<Badge
+							v-if="savedPreset"
+							tone="warning"
+							:label="t('views.assistant.provider.savedPending')"
+						/>
+						<Badge
+							v-else-if="activePreset"
+							tone="success"
+							:label="t('views.assistant.provider.current')"
+						/>
+					</div>
 
 					<div v-if="selected" class="flex flex-col gap-3 rounded-corner-m border border-ui-border bg-ui-surface/70 p-3">
 						<AlertMessage v-if="needsCloudNotice(selected)" tone="warning">
@@ -690,7 +681,7 @@ onMounted(settings.refresh);
 					:description="memoryHint"
 					:model-value="memory.enabled"
 					:disabled="busy || !canToggleMemory(memory)"
-					@update:model-value="(value) => settings.toggleMemory(value)"
+					@update:model-value="(value) => (value ? settings.enableMemory() : settings.toggleMemory(false))"
 				/>
 				<p v-if="memory.state === 'ready'" class="mt-3 min-w-0 text-sm text-tx-muted">
 					{{ t('views.assistant.memory.size').replace('{0}', () => formatBytes(memory.bytes)) }}

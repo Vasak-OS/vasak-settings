@@ -62,6 +62,24 @@ describe('el catálogo de presets', () => {
 		}
 	});
 
+	test('FreeAI está entre los proveedores de clave, con su dirección y su modelo de arranque', () => {
+		const freeai = preset('freeai');
+		expect(freeai.label).toBe('FreeAI');
+		expect(freeai.url).toBe('https://www.freeai.com/api/v1');
+		expect(freeai.model).toBe('auto/coding:free');
+		expect(freeai.enabled).toBe(true);
+		expect(freeai.backend).toBe('openai');
+		expect(freeai.auth).toBe('key');
+		expect(freeai.allowRemote).toBe(true);
+		expect(presetForUrl('https://www.freeai.com/api/v1/')?.id).toBe('freeai');
+	});
+
+	test('OpenRouter y FreeAI se pueden elegir de la lista', () => {
+		const ids = selectablePresets().map((p) => p.id);
+		expect(ids).toContain('openrouter');
+		expect(ids).toContain('freeai');
+	});
+
 	test('sólo Ollama es local y no deja salir las conversaciones; el resto sí', () => {
 		expect(preset('ollama').allowRemote).toBe(false);
 		expect(preset('ollama').auth).toBe('none');
@@ -105,6 +123,7 @@ describe('los iconos de los presets', () => {
 		expect(GENERIC_PRESET_ICON).toBe('network-server');
 		expect(preset('groq').icon).toBe(GENERIC_PRESET_ICON);
 		expect(preset('openrouter').icon).toBe(GENERIC_PRESET_ICON);
+		expect(preset('freeai').icon).toBe(GENERIC_PRESET_ICON);
 	});
 });
 

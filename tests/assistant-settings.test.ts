@@ -1381,6 +1381,105 @@ describe('useAssistantSettings: memoria', () => {
 	});
 });
 
+describe('useAssistantSettings: encender la memoria con el servicio apagado', () => {
+	// La espera entre intentos es de medio segundo: se adelanta el reloj para que no se duerma.
+	beforeEach(() => {
+		globalThis.setTimeout = ((fn: () => void) => {
+			queueMicrotask(fn);
+			return 0;
+		}) as unknown as typeof setTimeout;
+	});
+
+	test('con el servicio apagado lo enciende, espera a que conteste y recién entonces habilita la memoria', async () => {
+		const f = fake({}, INACTIVE);
+		const s = useAssistantSettings(MESSAGES, f.deps);
+		await s.refresh();
+		f.log.length = 0;
+		await s.enableMemory();
+		const enable = f.log.indexOf('setEnabled:true');
+		const habilita = f.log.indexOf('setMemoryEnabled:true');
+		expect(enable).toBeGreaterThanOrEqual(0);
+		expect(habilita).toBeGreaterThan(enable);
+		// Antes de habilitar, el demonio ya había contestado el estado de la memoria.
+		expect(f.log.slice(enable, habilita)).toContain('memoryStatus');
+		expect(s.unit.value?.active).toBe(true);
+		expect(s.memoryStatus.value?.enabled).toBe(true);
+		expect(s.error.value).toBe('');
+		expect(s.busy.value).toBe(false);
+	});
+
+	test('si el servicio tarda en contestar, reintenta hasta que esté listo y no habilita antes', async () => {
+		let lecturas = 0;
+		const f = fake({}, INACTIVE, {
+			memoryStatus: async () => {
+				lecturas++;
+				// Las dos primeras lecturas, el demonio todavía no responde.
+				if (lecturas <= 2) throw new Error('el demonio arranca');
+				return { ...MEMORY };
+			},
+		});
+		const s = useAssistantSettings(MESSAGES, f.deps);
+		await s.refresh();
+		f.log.length = 0;
+		lecturas = 0;
+		await s.enableMemory();
+		expect(lecturas).toBeGreaterThanOrEqual(3);
+		expect(f.log).toContain('setMemoryEnabled:true');
+		expect(s.error.value).toBe('');
+	});
+
+	test('si el servicio nunca queda listo, no habilita la memoria y deja el error', async () => {
+		const f = fake({}, INACTIVE, {
+			memoryStatus: async () => {
+				throw new Error('sin respuesta');
+			},
+		});
+		const s = useAssistantSettings(MESSAGES, f.deps);
+		await s.refresh();
+		f.log.length = 0;
+		await s.enableMemory();
+		expect(f.log).toContain('setEnabled:true');
+		expect(f.log).not.toContain('setMemoryEnabled:true');
+		expect(s.error.value).toContain('memoria: ');
+		expect(s.busy.value).toBe(false);
+	});
+
+	test('con el servicio ya activo sólo habilita la memoria: no lo vuelve a encender', async () => {
+		const f = fake({}, ACTIVE);
+		const s = useAssistantSettings(MESSAGES, f.deps);
+		await s.refresh();
+		f.log.length = 0;
+		await s.enableMemory();
+		expect(f.log).toEqual(['setMemoryEnabled:true', 'memoryStatus']);
+		expect(f.log).not.toContain('setEnabled:true');
+		expect(s.memoryStatus.value?.enabled).toBe(true);
+	});
+
+	test('apagar la memoria sigue siendo sólo apagarla: no toca el servicio ni borra', async () => {
+		const f = fake({}, ACTIVE);
+		const s = useAssistantSettings(MESSAGES, f.deps);
+		await s.refresh();
+		await s.enableMemory();
+		f.log.length = 0;
+		await s.toggleMemory(false);
+		expect(f.log).toEqual(['setMemoryEnabled:false', 'memoryStatus']);
+		expect(f.log.some((c) => c.startsWith('setEnabled'))).toBe(false);
+		expect(f.log).not.toContain('clearMemory');
+	});
+
+	test('mientras ya hay una operación en curso, no hace nada', async () => {
+		const f = fake({}, INACTIVE);
+		const s = useAssistantSettings(MESSAGES, f.deps);
+		await s.refresh();
+		f.log.length = 0;
+		const primera = s.enableMemory();
+		const segunda = s.enableMemory();
+		await Promise.all([primera, segunda]);
+		expect(f.log.filter((c) => c === 'setEnabled:true')).toHaveLength(1);
+		expect(f.log.filter((c) => c === 'setMemoryEnabled:true')).toHaveLength(1);
+	});
+});
+
 describe('la lectura del consentimiento', () => {
 	const deferred = <T>() => {
 		let resolve!: (v: T) => void;
