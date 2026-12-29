@@ -606,10 +606,14 @@ describe('«Compartir con el proveedor remoto» en la pantalla', () => {
 	});
 
 	test('el interruptor «Estado del sistema» figura en «Compartir» y guarda shareStatus', async () => {
+		withCatalog();
 		const wrapper = await mountView({ scope: SCOPE });
-		const label = textsOf('views.assistant.sharing.items.shareStatus.label');
+		const key = 'views.assistant.sharing.items.shareStatus.label';
+		// `textsOf` devuelve primero la propia clave: se descarta para comparar con el valor del catálogo.
+		const label = textsOf(key).slice(1);
 		expect(label.length).toBeGreaterThan(0);
 		expect(label.some((text) => wrapper.text().includes(text))).toBe(true);
+		expect(wrapper.text()).not.toContain(key);
 		const switches = sharingSwitches(wrapper);
 		expect(switches[6].attributes('aria-checked')).toBe('false');
 		await switches[6].trigger('click');
@@ -619,10 +623,14 @@ describe('«Compartir con el proveedor remoto» en la pantalla', () => {
 	});
 
 	test('el interruptor «Diagnóstico del sistema» figura en «Compartir» y guarda shareDiagnostics', async () => {
+		withCatalog();
 		const wrapper = await mountView({ scope: SCOPE });
-		const label = textsOf('views.assistant.sharing.items.shareDiagnostics.label');
+		const key = 'views.assistant.sharing.items.shareDiagnostics.label';
+		// `textsOf` devuelve primero la propia clave: se descarta para comparar con el valor del catálogo.
+		const label = textsOf(key).slice(1);
 		expect(label.length).toBeGreaterThan(0);
 		expect(label.some((text) => wrapper.text().includes(text))).toBe(true);
+		expect(wrapper.text()).not.toContain(key);
 		const switches = sharingSwitches(wrapper);
 		expect(switches[7].attributes('aria-checked')).toBe('false');
 		await switches[7].trigger('click');

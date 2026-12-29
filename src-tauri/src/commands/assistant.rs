@@ -2060,7 +2060,6 @@ mod tests {
                 "shareLogs": true,
                 "logsAllowSystem": true,
                 "shareStatus": true,
-            "shareDiagnostics": false,
                 "shareDiagnostics": true,
                 "filesRoots": ["/a"],
                 "webAllowedHosts": ["a.com"],
@@ -2311,6 +2310,42 @@ mod tests {
         assert_eq!(
             super::scope_from_reply(super::scope_body(alcance.clone())),
             alcance
+        );
+    }
+
+    #[test]
+    fn la_respuesta_de_un_demonio_viejo_deja_el_diagnostico_apagado_y_cada_campo_en_su_lugar() {
+        // Patrón de bools sin simetría: un cruce entre vecinos cambia el resultado.
+        let reply: super::OldScopeTuple = (
+            true,
+            false,
+            false,
+            true,
+            true,
+            false,
+            true,
+            false,
+            vec!["/r1".into(), "/r2".into()],
+            vec!["h1.com".into(), "h2.com".into()],
+            vec!["u1.service".into(), "u2.service".into()],
+        );
+        let alcance = super::scope_from_old_reply(reply);
+        assert_eq!(
+            alcance,
+            AssistantScope {
+                share_memory: true,
+                share_mail: false,
+                share_calendar: false,
+                share_contacts: true,
+                share_files: true,
+                share_logs: false,
+                logs_allow_system: true,
+                share_status: false,
+                share_diagnostics: false,
+                files_roots: vec!["/r1".into(), "/r2".into()],
+                web_allowed_hosts: vec!["h1.com".into(), "h2.com".into()],
+                logs_allowed_units: vec!["u1.service".into(), "u2.service".into()],
+            }
         );
     }
 

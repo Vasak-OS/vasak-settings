@@ -1656,6 +1656,18 @@ describe('useAssistantSettings: alcance fino por D-Bus', () => {
 		}),
 	});
 
+	/** Como `withScope`, pero lo guardado por `setScope` es lo que el demonio devuelve después: así se ve el estado mostrado. */
+	const withPersistedScope = (f: ReturnType<typeof fake>, initial: Partial<AssistantScope>) => {
+		const read = withScope(initial).getScope as () => Promise<AssistantScope>;
+		let state: AssistantScope | undefined;
+		const setScope = f.deps.setScope;
+		f.deps.getScope = async () => structuredClone(state ?? (await read()));
+		f.deps.setScope = async (next) => {
+			state = structuredClone(next);
+			return setScope(next);
+		};
+	};
+
 	test('el alcance leído del demonio pisa las listas de vasak.conf', async () => {
 		const f = fake(
 			SCOPED,
@@ -1731,26 +1743,26 @@ describe('useAssistantSettings: alcance fino por D-Bus', () => {
 	);
 
 	test('el estado del sistema se carga del alcance y se enciende sin pisar el resto', async () => {
-		const f = fake({}, ACTIVE, withScope({ shareStatus: true, logsAllowSystem: true }));
+		const f = fake({}, ACTIVE);
+		withPersistedScope(f, { shareStatus: true, logsAllowSystem: true });
 		const s = useAssistantSettings(MESSAGES, f.deps);
 		await s.refresh();
 		expect(s.sharing.value.shareStatus).toBe(true);
 		await s.saveSharing('shareStatus', false);
+		expect(s.sharing.value.shareStatus).toBe(false);
 		expect(f.scopeCalls[0].shareStatus).toBe(false);
 		expect(f.scopeCalls[0].logsAllowSystem).toBe(true);
 	});
 
 	test('el diagnóstico del sistema se carga del alcance y se apaga sin pisar el estado ni el resto', async () => {
-		const f = fake(
-			{},
-			ACTIVE,
-			withScope({ shareDiagnostics: true, shareStatus: false, logsAllowSystem: true })
-		);
+		const f = fake({}, ACTIVE);
+		withPersistedScope(f, { shareDiagnostics: true, shareStatus: false, logsAllowSystem: true });
 		const s = useAssistantSettings(MESSAGES, f.deps);
 		await s.refresh();
 		expect(s.sharing.value.shareDiagnostics).toBe(true);
 		expect(s.sharing.value.shareStatus).toBe(false);
 		await s.saveSharing('shareDiagnostics', false);
+		expect(s.sharing.value.shareDiagnostics).toBe(false);
 		expect(f.scopeCalls[0].shareDiagnostics).toBe(false);
 		expect(f.scopeCalls[0].shareStatus).toBe(false);
 		expect(f.scopeCalls[0].logsAllowSystem).toBe(true);
