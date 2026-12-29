@@ -6,6 +6,7 @@
 import { afterEach, describe, expect, type Mock, spyOn, test } from 'bun:test';
 import * as plugin from '@vasakgroup/plugin-config-manager';
 import * as i18n from '@vasakgroup/tauri-plugin-i18n';
+import { SearchSelect } from '@vasakgroup/vue-libvasak';
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils';
 import type {
 	AssistantMemoryStatus,
@@ -715,11 +716,31 @@ describe('la memoria del asistente en la pantalla', () => {
 		expect(buttonByLabel('views.assistant.memory.clear')[0].disabled).toBe(true);
 	});
 
-	test('con el servicio apagado pide encenderlo y no consulta la memoria', async () => {
+	test('con el servicio apagado el interruptor se puede tocar, avisa que encenderá el servicio y no consulta la memoria', async () => {
 		const wrapper = await mountView({ unit: { ...ACTIVE, active: false, enabled: false } });
-		expect(shown(wrapper, 'views.assistant.memory.needsService')).toBe(true);
-		expect(memorySwitch(wrapper).attributes('disabled')).toBeDefined();
+		expect(shown(wrapper, 'views.assistant.memory.turnsOnService')).toBe(true);
+		expect(memorySwitch(wrapper).attributes('disabled')).toBeUndefined();
 		expect(backend.commands()).not.toContain('assistant_memory_status');
+	});
+
+	test('encender la memoria con el servicio apagado enciende el servicio y recién después la habilita', async () => {
+		let unit = { ...ACTIVE, active: false, enabled: false };
+		const wrapper = await mountView({ unit });
+		backend.handlers.assistant_unit_state = () => unit;
+		backend.handlers.set_assistant_service_enabled = () => {
+			unit = { ...ACTIVE, active: true, enabled: true };
+			return unit;
+		};
+		backend.handlers.set_assistant_memory_enabled = () => {
+			backend.handlers.assistant_memory_status = () => ({ ...MEMORY, enabled: true });
+		};
+		await memorySwitch(wrapper).trigger('click');
+		await flushPromises();
+		const order = backend.commands();
+		expect(order).toContain('set_assistant_service_enabled');
+		expect(order.indexOf('set_assistant_memory_enabled')).toBeGreaterThan(
+			order.indexOf('set_assistant_service_enabled')
+		);
 	});
 
 	test('«Borrar memoria» está deshabilitado si no hay nada para borrar', async () => {
@@ -766,40 +787,72 @@ describe('la memoria del asistente en la pantalla', () => {
 	});
 });
 
-describe('la pantalla del asistente: tarjetas de proveedor', () => {
+describe('la pantalla del asistente: selector de proveedor', () => {
 	const GROQ = {
 		backend: 'openai',
 		url: 'https://api.groq.com/openai/v1',
 		model: 'llama-3.3-70b-versatile',
 		allowRemote: true,
 	};
-	const card = (wrapper: VueWrapper, label: string) => {
-		const found = wrapper.findAll('button').find((candidate) => candidate.text().includes(label));
-		if (!found) throw new Error(`no está la tarjeta ${label}`);
+	/** El desplegable de proveedores: el que ofrece a Groq entre sus opciones. */
+	const providerSelect = (wrapper: VueWrapper) => {
+		const found = wrapper.findAllComponents(SearchSelect).find((candidate) => {
+			const options = candidate.props('options') as Array<Record<string, unknown>>;
+			return Array.isArray(options) && options.some((option) => option.valor === 'groq');
+		});
+		if (!found) throw new Error('no está el selector de proveedor');
 		return found;
+	};
+	const optionIds = (wrapper: VueWrapper) =>
+		(providerSelect(wrapper).props('options') as Array<{ valor: string }>).map((o) => o.valor);
+	const pick = async (wrapper: VueWrapper, id: string) => {
+		providerSelect(wrapper).vm.$emit('update:modelValue', id);
+		await flushPromises();
 	};
 	const says = (wrapper: { text: () => string }, key: string) =>
 		textsOf(key).some((text) => wrapper.text().includes(text));
 
-	test('con un demonio viejo (sin GetProvider) las tarjetas quedan deshabilitadas', async () => {
+	test('con un demonio viejo (sin GetProvider) el selector queda deshabilitado', async () => {
 		const wrapper = await mountView({ provider: null });
-		expect(card(wrapper, 'Groq').attributes('disabled')).toBeDefined();
-		expect(card(wrapper, 'Ollama').attributes('disabled')).toBeDefined();
+		expect(providerSelect(wrapper).props('disabled')).toBe(true);
 	});
 
-	test('con el demonio al día todas las tarjetas, Anthropic incluida, se pueden tocar', async () => {
+	test('con el demonio al día el selector se puede tocar y ofrece FreeAI, OpenRouter y Anthropic', async () => {
 		const wrapper = await mountView({ provider: GROQ });
-		expect(card(wrapper, 'Groq').attributes('disabled')).toBeUndefined();
-		expect(card(wrapper, 'Anthropic').attributes('disabled')).toBeUndefined();
+		expect(providerSelect(wrapper).props('disabled')).toBe(false);
+		expect(optionIds(wrapper)).toEqual(
+			expect.arrayContaining(['freeai', 'openrouter', 'anthropic'])
+		);
+	});
+
+	test('el selector es una lista desplegable y no una grilla de botones por proveedor', async () => {
+		const wrapper = await mountView({ provider: GROQ });
+		expect(providerSelect(wrapper).props('searchable')).toBe(false);
+		const buttonTexts = wrapper.findAll('button').map((b) => b.text());
+		expect(buttonTexts.filter((text) => text.includes('FreeAI'))).toHaveLength(0);
 	});
 
 	test('el proveedor guardado figura «En uso» mientras no haya un cambio pendiente', async () => {
 		const wrapper = await mountView({ provider: GROQ });
-		expect(says(card(wrapper, 'Groq'), 'views.assistant.provider.current')).toBe(true);
-		expect(says(card(wrapper, 'Ollama'), 'views.assistant.provider.current')).toBe(false);
+		expect(providerSelect(wrapper).props('modelValue')).toBe('groq');
+		expect(says(wrapper, 'views.assistant.provider.current')).toBe(true);
+		expect(says(wrapper, 'views.assistant.provider.savedPending')).toBe(false);
 	});
 
-	test('tras guardar otro proveedor la nueva tarjeta dice «pendiente de reinicio» y la vieja deja de estar en uso', async () => {
+	test('elegir un proveedor de clave abre el panel para aplicarlo, con su dirección', async () => {
+		const wrapper = await mountView({ provider: GROQ });
+		const applyShown = () =>
+			wrapper
+				.findAll('button')
+				.some((b) => textsOf('views.assistant.provider.apply').includes(b.text().trim()));
+		expect(applyShown()).toBe(false);
+		await pick(wrapper, 'freeai');
+		expect(providerSelect(wrapper).props('modelValue')).toBe('freeai');
+		expect(applyShown()).toBe(true);
+		expect(wrapper.text()).toContain('www.freeai.com');
+	});
+
+	test('tras guardar otro proveedor dice «pendiente de reinicio» y deja de decir «En uso»', async () => {
 		const wrapper = await mountView({ provider: GROQ });
 		let saved = GROQ;
 		backend.handlers.set_assistant_provider = (args) => {
@@ -811,16 +864,15 @@ describe('la pantalla del asistente: tarjetas de proveedor', () => {
 			};
 		};
 		backend.handlers.get_assistant_provider = () => saved;
-		await card(wrapper, 'Ollama').trigger('click');
+		await pick(wrapper, 'ollama');
 		const apply = wrapper
 			.findAll('button')
 			.find((b) => textsOf('views.assistant.provider.apply').includes(b.text().trim()));
 		if (!apply) throw new Error('no está «Usar este proveedor»');
 		await apply.trigger('click');
 		await flushPromises();
-		expect(says(card(wrapper, 'Ollama'), 'views.assistant.provider.savedPending')).toBe(true);
-		expect(says(card(wrapper, 'Ollama'), 'views.assistant.provider.current')).toBe(false);
-		expect(says(card(wrapper, 'Groq'), 'views.assistant.provider.current')).toBe(false);
+		expect(says(wrapper, 'views.assistant.provider.savedPending')).toBe(true);
+		expect(says(wrapper, 'views.assistant.provider.current')).toBe(false);
 	});
 
 	test('Anthropic no aparece entre los proveedores de «Avanzado»', async () => {

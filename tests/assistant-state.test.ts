@@ -230,9 +230,15 @@ describe('canToggleMemory', () => {
 		expect(canToggleMemory(row({ enabled: false, available: false }))).toBe(false);
 	});
 
-	test('fuera de «listo» nunca', () => {
-		for (const state of ['unsupported', 'error', 'notInstalled', 'off'] as const) {
+	test('con el servicio instalado pero apagado se puede encender: eso enciende el servicio', () => {
+		expect(canToggleMemory(row({ state: 'off', enabled: false, available: false }))).toBe(true);
+		expect(canToggleMemory(row({ state: 'off', enabled: true, available: true }))).toBe(true);
+	});
+
+	test('sin servicio instalado, con un demonio viejo o con la lectura fallida nunca', () => {
+		for (const state of ['unsupported', 'error', 'notInstalled'] as const) {
 			expect(canToggleMemory(row({ state, enabled: true, available: true }))).toBe(false);
+			expect(canToggleMemory(row({ state, enabled: false, available: false }))).toBe(false);
 		}
 	});
 });
