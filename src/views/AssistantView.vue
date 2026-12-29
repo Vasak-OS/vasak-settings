@@ -46,7 +46,7 @@ import {
 
 const { t } = useI18n();
 
-/** Los siete datos que se pueden compartir con un proveedor remoto, en el orden del contrato D-Bus. */
+/** Los ocho datos que se pueden compartir con un proveedor remoto, en el orden del contrato D-Bus. */
 const SHARING_KEYS = [
 	'shareMemory',
 	'shareMail',
@@ -55,6 +55,7 @@ const SHARING_KEYS = [
 	'shareFiles',
 	'shareLogs',
 	'shareStatus',
+	'shareDiagnostics',
 ] as const;
 
 const settings = useAssistantSettings({

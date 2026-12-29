@@ -107,6 +107,8 @@ export interface AssistantScope {
 	logsAllowSystem: boolean;
 	/** Si el estado del sistema se envía a un proveedor remoto (`share_status_with_remote`). */
 	shareStatus: boolean;
+	/** Si la salud del sistema (unidades fallidas y crashes) se envía a un proveedor remoto (`share_diagnostics_with_remote`). */
+	shareDiagnostics: boolean;
 	filesRoots: string[];
 	webAllowedHosts: string[];
 	/** Unidades a las que se acota la consulta de logs; vacío = journal de usuario completo. */

@@ -322,6 +322,9 @@ views:
         shareStatus:
           label: System status
           hint: "How your computer is doing: CPU, memory, battery, network and processes."
+        shareDiagnostics:
+          label: System health
+          hint: Failed units and recent crashes, with the paths of the executables; off by default.
     files:
       title: Folders it can read
       description: >-

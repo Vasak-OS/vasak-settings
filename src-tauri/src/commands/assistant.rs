@@ -77,7 +77,7 @@ pub struct AssistantProvider {
 /// El alcance fino del asistente tal cual lo guarda el demonio (`scope.json`):
 /// qué datos comparte con un proveedor remoto, las carpetas y sitios que puede
 /// leer, y el alcance de los logs (si lee el journal del sistema y qué unidades).
-/// Mismo orden que la firma D-Bus `bbbbbbbbasasas`.
+/// Mismo orden que la firma D-Bus `bbbbbbbbbasasas`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AssistantScope {
@@ -94,6 +94,9 @@ pub struct AssistantScope {
     /// Si el estado del sistema se envía a un proveedor remoto
     /// (`share_status_with_remote`).
     pub share_status: bool,
+    /// Si la salud del sistema (unidades fallidas y crashes, con rutas de
+    /// ejecutables) se envía a un proveedor remoto (`share_diagnostics_with_remote`).
+    pub share_diagnostics: bool,
     pub files_roots: Vec<String>,
     pub web_allowed_hosts: Vec<String>,
     /// Las unidades a las que se acota la consulta de logs; vacío = journal de
@@ -1000,8 +1003,9 @@ pub async fn get_assistant_provider() -> Result<Option<AssistantProvider>, Strin
 }
 
 /// El cuerpo de `SetScope` y la respuesta de `GetScope`, en el orden del contrato
-/// D-Bus del demonio (firma `bbbbbbbbasasas`): ocho booleanos y tres listas.
+/// D-Bus del demonio (firma `bbbbbbbbbasasas`): nueve booleanos y tres listas.
 type ScopeTuple = (
+    bool,
     bool,
     bool,
     bool,
@@ -1028,6 +1032,7 @@ fn scope_body(scope: AssistantScope) -> ScopeTuple {
         scope.share_logs,
         scope.logs_allow_system,
         scope.share_status,
+        scope.share_diagnostics,
         scope.files_roots,
         scope.web_allowed_hosts,
         scope.logs_allowed_units,
@@ -1046,6 +1051,7 @@ fn scope_from_reply(reply: ScopeTuple) -> AssistantScope {
         share_logs,
         logs_allow_system,
         share_status,
+        share_diagnostics,
         files_roots,
         web_allowed_hosts,
         logs_allowed_units,
@@ -1059,13 +1065,14 @@ fn scope_from_reply(reply: ScopeTuple) -> AssistantScope {
         share_logs,
         logs_allow_system,
         share_status,
+        share_diagnostics,
         files_roots,
         web_allowed_hosts,
         logs_allowed_units,
     }
 }
 
-/// Guarda el alcance fino por D-Bus (`SetScope`, firma `bbbbbbbbasasas`). Devuelve
+/// Guarda el alcance fino por D-Bus (`SetScope`, firma `bbbbbbbbbasasas`). Devuelve
 /// `true` si el demonio lo guardó y `false` si es viejo y no tiene el método
 /// (`UnknownMethod`): ahí la ventana cae a escribir `vasak.conf`, como antes. El
 /// método es nuevo, así que se detecta por [`is_unknown_method`] y no por
@@ -1964,6 +1971,7 @@ mod tests {
             share_logs: true,
             logs_allow_system: true,
             share_status: true,
+            share_diagnostics: true,
             files_roots: vec!["/a".into()],
             web_allowed_hosts: vec!["a.com".into()],
             logs_allowed_units: vec!["foo.service".into(), "user@1000.service".into()],
@@ -1980,6 +1988,8 @@ mod tests {
                 "shareLogs": true,
                 "logsAllowSystem": true,
                 "shareStatus": true,
+            "shareDiagnostics": false,
+                "shareDiagnostics": true,
                 "filesRoots": ["/a"],
                 "webAllowedHosts": ["a.com"],
                 "logsAllowedUnits": ["foo.service", "user@1000.service"],
@@ -2003,6 +2013,7 @@ mod tests {
             "shareLogs": true,
             "logsAllowSystem": false,
             "shareStatus": true,
+            "shareDiagnostics": false,
             "filesRoots": [],
             "webAllowedHosts": [],
             "logsAllowedUnits": ["x.service"],
@@ -2015,8 +2026,9 @@ mod tests {
     }
 
     /// El cuerpo de `SetScope` y la respuesta de `GetScope`, en el orden del
-    /// contrato D-Bus del demonio: ocho booleanos y tres listas.
+    /// contrato D-Bus del demonio: nueve booleanos y tres listas.
     type CuerpoAlcance = (
+        bool,
         bool,
         bool,
         bool,
@@ -2034,7 +2046,7 @@ mod tests {
     fn la_firma_del_alcance_es_la_del_demonio_con_logs_y_estado() {
         assert_eq!(
             <CuerpoAlcance as Type>::SIGNATURE.to_string(),
-            "(bbbbbbbbasasas)"
+            "(bbbbbbbbbasasas)"
         );
     }
 
@@ -2052,6 +2064,7 @@ mod tests {
             true,
             false,
             true,
+            false,
             vec!["/raiz".into()],
             vec!["sitio.com".into()],
             vec!["unidad.service".into()],
@@ -2065,9 +2078,9 @@ mod tests {
         let firma = mensaje.body().signature().to_string();
         assert_eq!(
             firma.trim_matches(|c| c == '(' || c == ')'),
-            "bbbbbbbbasasas"
+            "bbbbbbbbbasasas"
         );
-        let (_, _, _, _, files, logs, sistema, estado, raices, sitios, unidades): CuerpoAlcance =
+        let (_, _, _, _, files, logs, sistema, estado, _diagnostico, raices, sitios, unidades): CuerpoAlcance =
             mensaje.body().deserialize().unwrap();
         assert!(files && logs && !sistema && estado);
         assert_eq!(raices, vec!["/raiz".to_string()]);
@@ -2085,6 +2098,7 @@ mod tests {
             share_logs: false,
             logs_allow_system: true,
             share_status: false,
+            share_diagnostics: true,
             files_roots: vec!["/r".into()],
             web_allowed_hosts: vec!["h.com".into()],
             logs_allowed_units: vec!["u.service".into()],
@@ -2102,10 +2116,11 @@ mod tests {
         assert!(!cuerpo.5, "share_logs");
         assert!(cuerpo.6, "logs_allow_system");
         assert!(!cuerpo.7, "share_status");
-        assert_eq!(cuerpo.8, vec!["/r".to_string()], "files_roots");
-        assert_eq!(cuerpo.9, vec!["h.com".to_string()], "web_allowed_hosts");
+        assert!(cuerpo.8, "share_diagnostics");
+        assert_eq!(cuerpo.9, vec!["/r".to_string()], "files_roots");
+        assert_eq!(cuerpo.10, vec!["h.com".to_string()], "web_allowed_hosts");
         assert_eq!(
-            cuerpo.10,
+            cuerpo.11,
             vec!["u.service".to_string()],
             "logs_allowed_units"
         );
@@ -2122,7 +2137,7 @@ mod tests {
         });
         assert!(!cuerpo.6, "logs_allow_system");
         assert!(cuerpo.7, "share_status");
-        assert_eq!(cuerpo.8, vec!["/r".to_string()], "files_roots");
+        assert_eq!(cuerpo.9, vec!["/r".to_string()], "files_roots");
     }
 
     #[test]
@@ -2136,6 +2151,7 @@ mod tests {
             false,
             true,
             false,
+            true,
             vec!["/r".into()],
             vec!["h.com".into()],
             vec!["u.service".into()],
@@ -2154,6 +2170,7 @@ mod tests {
             false,
             false,
             true,
+            false,
             vec![],
             vec![],
             vec![],
@@ -2174,6 +2191,7 @@ mod tests {
             share_logs: true,
             logs_allow_system: false,
             share_status: true,
+            share_diagnostics: true,
             files_roots: vec!["/x".into(), "/y".into()],
             web_allowed_hosts: vec![],
             logs_allowed_units: vec!["a.service".into(), "b@1.service".into()],

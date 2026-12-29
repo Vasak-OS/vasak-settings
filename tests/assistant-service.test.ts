@@ -119,6 +119,7 @@ describe('assistant.service: alcance fino', () => {
 		shareLogs: true,
 		logsAllowSystem: true,
 		shareStatus: true,
+		shareDiagnostics: false,
 		logsAllowedUnits: ['a.service'],
 		filesRoots: ['/a'],
 		webAllowedHosts: ['a.com'],

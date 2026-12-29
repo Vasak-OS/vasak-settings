@@ -47,6 +47,7 @@ const scopeFrom = (saved: Record<string, unknown>): AssistantScope => ({
 	shareLogs: false,
 	logsAllowSystem: false,
 	shareStatus: false,
+	shareDiagnostics: false,
 	logsAllowedUnits: [],
 	filesRoots: Array.isArray(saved.lince_files_roots) ? (saved.lince_files_roots as string[]) : [],
 	webAllowedHosts: Array.isArray(saved.web_allowed_hosts)
@@ -167,8 +168,8 @@ describe('la pantalla del asistente', () => {
 	test('el consentimiento: las cinco filas se pueden tocar', async () => {
 		const wrapper = await mountView({});
 		const switches = wrapper.findAll('[role="switch"]');
-		// Servicio + cinco dominios + siete datos compartidos + logs del sistema + memoria.
-		expect(switches).toHaveLength(15);
+		// Servicio + cinco dominios + ocho datos compartidos + logs del sistema + memoria.
+		expect(switches).toHaveLength(16);
 		for (const row of switches.slice(1, 6)) {
 			expect(row.attributes('disabled')).toBeUndefined();
 		}
@@ -547,9 +548,9 @@ describe('los sitios web que puede leer Lince en la pantalla', () => {
 });
 
 describe('«Compartir con el proveedor remoto» en la pantalla', () => {
-	// Servicio (0) + cinco dominios (1-5) + siete datos compartidos (6-12) + logs del
-	// sistema (13) + memoria (14).
-	const sharingSwitches = (wrapper: VueWrapper) => wrapper.findAll('[role="switch"]').slice(6, 13);
+	// Servicio (0) + cinco dominios (1-5) + ocho datos compartidos (6-13) + logs del
+	// sistema (14) + memoria (15).
+	const sharingSwitches = (wrapper: VueWrapper) => wrapper.findAll('[role="switch"]').slice(6, 14);
 	const SCOPE: AssistantScope = {
 		shareMemory: false,
 		shareMail: true,
@@ -559,6 +560,7 @@ describe('«Compartir con el proveedor remoto» en la pantalla', () => {
 		shareLogs: false,
 		logsAllowSystem: false,
 		shareStatus: false,
+		shareDiagnostics: false,
 		logsAllowedUnits: [],
 		filesRoots: ['/a'],
 		webAllowedHosts: ['a.com'],
@@ -566,13 +568,14 @@ describe('«Compartir con el proveedor remoto» en la pantalla', () => {
 	const unsupportedShown = (wrapper: VueWrapper) =>
 		textsOf('views.assistant.sharing.unsupported').some((text) => wrapper.text().includes(text));
 
-	test('muestra los siete interruptores con lo que guarda el demonio', async () => {
+	test('muestra los ocho interruptores con lo que guarda el demonio', async () => {
 		const wrapper = await mountView({ scope: SCOPE });
 		const switches = sharingSwitches(wrapper);
-		expect(switches).toHaveLength(7);
+		expect(switches).toHaveLength(8);
 		expect(switches.map((sw) => sw.attributes('aria-checked'))).toEqual([
 			'false',
 			'true',
+			'false',
 			'false',
 			'false',
 			'false',
@@ -639,7 +642,7 @@ describe('«Compartir con el proveedor remoto» en la pantalla', () => {
 });
 
 describe('la memoria del asistente en la pantalla', () => {
-	const memorySwitch = (wrapper: VueWrapper) => wrapper.findAll('[role="switch"]')[14];
+	const memorySwitch = (wrapper: VueWrapper) => wrapper.findAll('[role="switch"]')[15];
 	const shown = (wrapper: VueWrapper, key: string) =>
 		textsOf(key).some((text) => wrapper.text().includes(text));
 	const clearCalls = () => backend.commands().filter((c) => c === 'clear_assistant_memory');
@@ -896,11 +899,12 @@ describe('los logs que puede leer Lince en la pantalla', () => {
 		shareLogs: false,
 		logsAllowSystem: false,
 		shareStatus: false,
+		shareDiagnostics: false,
 		logsAllowedUnits: ['a.service'],
 		filesRoots: [],
 		webAllowedHosts: [],
 	};
-	const systemSwitch = (wrapper: VueWrapper) => wrapper.findAll('[role="switch"]')[13];
+	const systemSwitch = (wrapper: VueWrapper) => wrapper.findAll('[role="switch"]')[14];
 	const buttonNamed = (wrapper: VueWrapper, key: string) =>
 		wrapper.findAll('button').filter((b) => textsOf(key).includes(b.text().trim()));
 

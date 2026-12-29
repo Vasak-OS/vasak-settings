@@ -93,6 +93,7 @@ function fake(
 		shareLogs: false,
 		logsAllowSystem: false,
 		shareStatus: false,
+		shareDiagnostics: false,
 		logsAllowedUnits: [],
 		filesRoots: Array.isArray(section.lince_files_roots)
 			? (section.lince_files_roots as string[])
@@ -1647,6 +1648,7 @@ describe('useAssistantSettings: alcance fino por D-Bus', () => {
 			shareLogs: false,
 			logsAllowSystem: false,
 			shareStatus: false,
+			shareDiagnostics: false,
 			logsAllowedUnits: [],
 			filesRoots: [],
 			webAllowedHosts: [],
@@ -1678,6 +1680,7 @@ describe('useAssistantSettings: alcance fino por D-Bus', () => {
 			shareFiles: true,
 			shareLogs: false,
 			shareStatus: false,
+			shareDiagnostics: false,
 		});
 	});
 
@@ -1714,6 +1717,7 @@ describe('useAssistantSettings: alcance fino por D-Bus', () => {
 				shareLogs: false,
 				logsAllowSystem: false,
 				shareStatus: false,
+				shareDiagnostics: false,
 				logsAllowedUnits: [],
 				filesRoots: ['/a'],
 				webAllowedHosts: ['a.com'],
@@ -1770,6 +1774,7 @@ describe('useAssistantSettings: alcance fino por D-Bus', () => {
 				shareLogs: false,
 				logsAllowSystem: false,
 				shareStatus: false,
+				shareDiagnostics: false,
 				logsAllowedUnits: [],
 				filesRoots: ['/b'],
 				webAllowedHosts: ['a.com'],
@@ -1816,6 +1821,7 @@ describe('useAssistantSettings: alcance fino por D-Bus', () => {
 			shareLogs: true,
 			logsAllowSystem: true,
 			shareStatus: false,
+			shareDiagnostics: false,
 			logsAllowedUnits: ['a.service', 'user@1000.service'],
 		};
 
@@ -1863,6 +1869,7 @@ describe('useAssistantSettings: alcance fino por D-Bus', () => {
 					shareLogs: true,
 					logsAllowSystem: true,
 					shareStatus: false,
+					shareDiagnostics: false,
 					logsAllowedUnits: ['a.service'],
 					filesRoots: ['/a'],
 					webAllowedHosts: ['a.com'],
@@ -1958,6 +1965,7 @@ describe('useAssistantSettings: alcance fino por D-Bus', () => {
 				shareFiles: false,
 				shareLogs: false,
 				shareStatus: false,
+				shareDiagnostics: false,
 			});
 			expect(s.config.value.filesRoots).toEqual(['/vieja']);
 			expect(s.config.value.webAllowedHosts).toEqual(['vieja.com']);
